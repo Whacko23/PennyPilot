@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
-import 'package:pennypilot/src/services/auth_service.dart';
+import 'package:pennypilot/src/core/theme/app_tokens.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
+import 'package:pennypilot/src/services/auth_service.dart';
 
 class ConnectEmailScreen extends ConsumerStatefulWidget {
   const ConnectEmailScreen({super.key});
@@ -27,8 +30,10 @@ class _ConnectEmailScreenState extends ConsumerState<ConnectEmailScreen> {
         if (emails.isNotEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-                content: Text(
-                    AppLocalizations.of(context)!.connectedTo(emails.first))),
+              content: Text(
+                AppLocalizations.of(context)!.connectedTo(emails.first),
+              ),
+            ),
           );
           context.go('/dashboard');
         }
@@ -36,12 +41,8 @@ class _ConnectEmailScreenState extends ConsumerState<ConnectEmailScreen> {
     } catch (e) {
       debugPrint('Action fail: $e');
       if (mounted) {
-        String errorMessage;
-        if (e is PlatformException) {
-          errorMessage = 'Fixed-safe: ${e.message ?? e.toString()}';
-        } else {
-          errorMessage = 'Fixed-safe: ${e.toString()}';
-        }
+        final errorMessage =
+            e is PlatformException ? (e.message ?? e.toString()) : e.toString();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(errorMessage),
@@ -59,118 +60,93 @@ class _ConnectEmailScreenState extends ConsumerState<ConnectEmailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(AppLocalizations.of(context)!.connectAccounts),
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
+    final l10n = AppLocalizations.of(context)!;
+
+    return AdaptiveScaffold(
+      appBar: AdaptiveAppBar(
+        title: l10n.connectAccounts,
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              AppLocalizations.of(context)!.linkEmailDescription,
-              style: Theme.of(context).textTheme.bodyLarge,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 32),
-            _ConnectButton(
-              icon: Icons.mail,
-              label: AppLocalizations.of(context)!.connectGmail,
-              color: Colors.red.shade700,
-              onPressed: _isLoading ? null : _handleGmailConnect,
-              isLoading: _isLoading,
-            ),
-            const SizedBox(height: 16),
-            _ConnectButton(
-              icon: Icons.account_balance_outlined,
-              label: 'Import Bank Statement (CSV / PDF / Photo)',
-              color: Theme.of(context).colorScheme.primary,
-              onPressed: _isLoading
-                  ? null
-                  : () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const BankStatementImportScreen(),
-                        ),
-                      );
-                    },
-            ),
-            const SizedBox(height: 16),
-            Card(
-              elevation: 0,
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              child: const Padding(
-                padding: EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    Icon(Icons.verified_user_outlined),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        '100% Local-First: PennyPilot never asks for bank app logins or third-party aggregator credentials.',
-                      ),
-                    ),
-                  ],
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(tokens.spaceLg),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  l10n.linkEmailDescription,
+                  style: theme.textTheme.bodyLarge,
+                  textAlign: TextAlign.center,
                 ),
-              ),
+                SizedBox(height: tokens.spaceXl),
+                AdaptiveButton(
+                  label: l10n.connectGmail,
+                  icon: Icons.mail_outline,
+                  isLoading: _isLoading,
+                  expanded: true,
+                  onPressed: _isLoading ? null : _handleGmailConnect,
+                ),
+                SizedBox(height: tokens.spaceMd),
+                AdaptiveButton(
+                  label: 'Import Bank Statement (CSV / PDF / Photo)',
+                  icon: Icons.description_outlined,
+                  variant: AdaptiveButtonVariant.tonal,
+                  expanded: true,
+                  onPressed: _isLoading
+                      ? null
+                      : () {
+                          Navigator.of(context).push(
+                            AdaptiveScaffold.pageRoute(
+                              context,
+                              builder: (_) => const BankStatementImportScreen(),
+                            ),
+                          );
+                        },
+                ),
+                SizedBox(height: tokens.spaceLg),
+                SurfaceCard(
+                  backgroundColor: fin.positiveContainer.withValues(alpha: 0.45),
+                  borderColor: fin.positive.withValues(alpha: 0.25),
+                  padding: EdgeInsets.all(tokens.spaceMd),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.verified_user_outlined,
+                        color: fin.positive,
+                      ),
+                      SizedBox(width: tokens.spaceSm),
+                      const Expanded(
+                        child: Text(
+                          '100% Local-First: PennyPilot never asks for bank app logins or third-party aggregator credentials.',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: tokens.spaceXl),
+                AdaptiveButton(
+                  label: l10n.tryDemoMode,
+                  variant: AdaptiveButtonVariant.text,
+                  expanded: true,
+                  onPressed: _isLoading ? null : () => context.go('/dashboard'),
+                ),
+                SizedBox(height: tokens.spaceMd),
+                Text(
+                  l10n.privacyDisclaimer,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
             ),
-            const Spacer(),
-            TextButton(
-              onPressed: _isLoading
-                  ? null
-                  : () {
-                      context.go('/dashboard');
-                    },
-              child: Text(AppLocalizations.of(context)!.tryDemoMode),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              AppLocalizations.of(context)!.privacyDisclaimer,
-              style: Theme.of(context).textTheme.bodySmall,
-              textAlign: TextAlign.center,
-            ),
-          ],
+          ),
         ),
-      ),
-    );
-  }
-}
-
-class _ConnectButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback? onPressed;
-  final bool isLoading;
-
-  const _ConnectButton({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onPressed,
-    this.isLoading = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ElevatedButton.icon(
-      onPressed: onPressed,
-      icon: isLoading
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: Colors.white,
-              ),
-            )
-          : Icon(icon, color: Colors.white),
-      label: Text(label),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: color,
-        foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(vertical: 16),
       ),
     );
   }

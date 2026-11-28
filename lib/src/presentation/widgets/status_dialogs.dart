@@ -1,39 +1,55 @@
 import 'package:flutter/material.dart';
-import 'package:lottie/lottie.dart';
+import 'package:pennypilot/src/core/theme/app_tokens.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 
 class ScanningDialog extends StatelessWidget {
   const ScanningDialog({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.radiusSheet),
+      ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 24),
+        padding: EdgeInsets.symmetric(
+          vertical: tokens.spaceXl,
+          horizontal: tokens.spaceLg,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Lottie.network(
-              'https://lottie.host/8e202511-2b62-4f38-bc0c-8433ecbc6f5b/vU6pYvIq4Z.json', // Premium scanning animation
-              height: 200,
-              width: 200,
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.mark_email_read_outlined,
+                size: 36,
+                color: theme.colorScheme.onPrimaryContainer,
+              ),
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: tokens.spaceLg),
             Text(
               'Analyzing Your Inbox',
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'We are locally scanning for receipts and identifying transactions with AI.',
+              style: theme.textTheme.titleLarge,
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: tokens.spaceSm),
+            Text(
+              'We are locally scanning for receipts and identifying transactions on-device.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            SizedBox(height: tokens.spaceLg),
             const LinearProgressIndicator(),
           ],
         ),
@@ -48,41 +64,54 @@ class SuccessDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
+
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.radiusSheet),
+      ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 24),
+        padding: EdgeInsets.symmetric(
+          vertical: tokens.spaceXl,
+          horizontal: tokens.spaceLg,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Lottie.network(
-              'https://lottie.host/8040b2e8-569b-4379-9134-e3ac5e6f3649/v6k6q6p6Vv.json', // Success checkmark
-              height: 150,
-              width: 150,
-              repeat: false,
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: fin.positiveContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.check_circle_outline_rounded,
+                size: 40,
+                color: fin.positive,
+              ),
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: tokens.spaceLg),
             Text(
               'Scan Complete!',
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+              style: theme.textTheme.titleLarge,
+              textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: tokens.spaceSm),
             Text(
               'We found $count new transactions for you.',
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-            ),
-            const SizedBox(height: 32),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(double.infinity, 56),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-              child: const Text('Awesome'),
+            ),
+            SizedBox(height: tokens.spaceXl),
+            AdaptiveButton(
+              label: 'Awesome',
+              expanded: true,
+              onPressed: () => Navigator.of(context).pop(),
             ),
           ],
         ),

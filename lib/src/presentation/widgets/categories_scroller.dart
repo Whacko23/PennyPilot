@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:go_router/go_router.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
+import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
+import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
+import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/presentation/widgets/amount_display.dart';
 
 class CategoriesScroller extends ConsumerWidget {
   const CategoriesScroller({super.key});
@@ -12,15 +16,24 @@ class CategoriesScroller extends ConsumerWidget {
     final transactionsAsync = ref.watch(recentTransactionsProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
     final appCurrency = ref.watch(appStateProvider).currencyCode;
-    final currencySymbol = CurrencyInfo.getSymbol(appCurrency);
+    final currencyService = ref.watch(currencyApiServiceProvider);
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
 
     return categoriesAsync.when(
       data: (categories) => transactionsAsync.when(
         data: (transactions) {
           final catMap = <int, double>{};
           for (final t in transactions) {
+            if (t.kind != TransactionKind.expense) continue;
             if (t.categoryId != null) {
-              catMap[t.categoryId!] = (catMap[t.categoryId!] ?? 0) + t.amount;
+              final converted = currencyService.convertToTarget(
+                t.amount,
+                fromCurrency: t.currency,
+                toCurrency: appCurrency,
+              );
+              catMap[t.categoryId!] = (catMap[t.categoryId!] ?? 0) + converted;
             }
           }
 
@@ -32,52 +45,73 @@ class CategoriesScroller extends ConsumerWidget {
           if (activeCats.isEmpty) return const SizedBox.shrink();
 
           return SizedBox(
-            height: 100,
-            child: ListView.builder(
+            height: 84,
+            child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: activeCats.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
               itemBuilder: (context, index) {
                 final cat = activeCats[index];
                 final amount = catMap[cat.id]!;
-                return Container(
-                  width: 120,
-                  margin: const EdgeInsets.only(right: 12),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Theme.of(context).colorScheme.surfaceContainerHigh,
-                        Theme.of(context).colorScheme.surfaceContainer,
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Theme.of(context).shadowColor.withAlpha(8),
-                        blurRadius: 8,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
+                final dotColor = _parseColor(cat.color, theme.colorScheme.primary);
+
+                return Material(
+                  color: fin.surfaceCard,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(tokens.radiusControl),
+                    side: BorderSide(color: fin.hairlineBorder),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(cat.name,
-                          style: const TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.bold),
-                          maxLines: 1),
-                      const SizedBox(height: 4),
-                      Text(
-                        NumberFormat.compactCurrency(
-                          symbol: currencySymbol,
-                        ).format(amount),
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.primary),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => context.go('/transactions'),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 132, maxWidth: 180),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: dotColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    cat.name,
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            AmountDisplay(
+                              amount: amount,
+                              currency: appCurrency,
+                              style: AppTheme.tabularStyle(
+                                theme.textTheme.titleMedium,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
+                    ),
                   ),
                 );
               },
@@ -90,5 +124,13 @@ class CategoriesScroller extends ConsumerWidget {
       loading: () => const SizedBox.shrink(),
       error: (e, s) => const SizedBox.shrink(),
     );
+  }
+
+  Color _parseColor(String hex, Color fallback) {
+    try {
+      return Color(int.parse(hex.replaceFirst('#', '0xFF')));
+    } catch (_) {
+      return fallback;
+    }
   }
 }

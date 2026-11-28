@@ -3,17 +3,19 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/providers/theme_provider.dart';
 import 'package:pennypilot/src/presentation/screens/accounts/accounts_debt_screen.dart';
 import 'package:pennypilot/src/presentation/screens/budgets/budgets_screen.dart';
 import 'package:pennypilot/src/presentation/screens/settings/local_llm_settings_screen.dart';
-import 'package:pennypilot/src/presentation/screens/settings/wallet_tap_setup_screen.dart';
 import 'package:pennypilot/src/presentation/screens/settings/settings_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/wallet_tap_setup_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/products_list_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/services/assistant_service.dart';
 
 class _ChatMessage {
@@ -73,10 +75,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
   static const List<String> _quickPrompts = [
     'What should I pay off first?',
     'How much debt does family have?',
-    'Show unidentified items',
-    'Show monthly subscriptions',
     'Am I over budget?',
-    'Show linked receipts',
+    'Show monthly subscriptions',
+    'Show unidentified items',
     'What did I spend?',
     'Scan receipt',
     'Import bank statement',
@@ -86,7 +87,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     isUser: false,
     text:
         'Hi! I am your PennyPilot Assistant.\n'
-        'Ask me to identify receipt items or barcodes, check budgets or linked bank receipts, list monthly subscriptions, open screens, or log/edit expenses.',
+        'Ask me about payoff recommendations, budgets, subscriptions, receipt items, or log transactions locally.',
     actions: [
       AssistantAction(
         label: 'Unidentified Items',
@@ -131,8 +132,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
   Future<void> _saveHistory() async {
     try {
       final prefs = ref.read(sharedPreferencesProvider);
-      final toSave =
-          _messages.length > 40 ? _messages.sublist(_messages.length - 40) : _messages;
+      final toSave = _messages.length > 40
+          ? _messages.sublist(_messages.length - 40)
+          : _messages;
       await prefs.setString(
         AssistantScreen.prefHistoryKey,
         jsonEncode(toSave.map((m) => m.toJson()).toList()),
@@ -260,8 +262,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
       if (!_scrollController.hasClients) return;
       _scrollController.animateTo(
         _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
+        duration: AppMotion.duration(context),
+        curve: AppMotion.easeOut,
       );
     });
   }
@@ -269,53 +271,56 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final llm = ref.watch(llmExtractionServiceProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('PennyPilot Assistant'),
-            Text(
-              llm.isInitialized
-                  ? 'Local LLM: ${llm.activeModelName}'
-                  : 'On-Device Agent Ready',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: llm.isInitialized
-                    ? Colors.green.shade700
-                    : theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
+      appBar: AdaptiveAppBar(
+        title: 'Assistant',
+        subtitle: llm.isInitialized
+            ? 'Local LLM: ${llm.activeModelName}'
+            : 'On-Device Agent Ready',
         actions: [
-          IconButton(
-            icon: const Icon(Icons.memory_outlined),
-            tooltip: 'Local LLM settings',
-            onPressed: () => Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute(builder: (_) => const LocalLlmSettingsScreen()),
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_sweep_outlined),
-            tooltip: 'Clear chat',
-            onPressed: () async {
-              ref.read(assistantServiceProvider).resetConversationContext();
-              setState(() {
-                _messages
-                  ..clear()
-                  ..add(_welcomeMessage);
-              });
-              await _saveHistory();
+          AdaptiveMenu<String>(
+            tooltip: 'Assistant options',
+            items: const [
+              AdaptiveMenuItem(
+                value: 'llm',
+                label: 'On-Device Local LLM',
+                materialIcon: Icons.memory_outlined,
+              ),
+              AdaptiveMenuItem(
+                value: 'clear',
+                label: 'Clear Chat History',
+                materialIcon: Icons.delete_sweep_outlined,
+                destructive: true,
+              ),
+              AdaptiveMenuItem(
+                value: 'settings',
+                label: 'Settings',
+                materialIcon: Icons.settings_outlined,
+              ),
+            ],
+            onSelected: (v) async {
+              if (v == 'llm') {
+                Navigator.of(context, rootNavigator: true).push(
+                  MaterialPageRoute(
+                    builder: (_) => const LocalLlmSettingsScreen(),
+                  ),
+                );
+              } else if (v == 'clear') {
+                ref.read(assistantServiceProvider).resetConversationContext();
+                setState(() {
+                  _messages
+                    ..clear()
+                    ..add(_welcomeMessage);
+                });
+                await _saveHistory();
+              } else if (v == 'settings') {
+                context.push('/settings');
+              }
             },
-          ),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Settings',
-            onPressed: () => Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
-            ),
           ),
         ],
       ),
@@ -324,6 +329,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
           Expanded(
             child: ListView.builder(
               controller: _scrollController,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               itemCount: _messages.length + (_isThinking ? 1 : 0),
               itemBuilder: (context, index) {
@@ -335,13 +341,14 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 10),
                       decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(16),
+                        color: fin.surfaceCard,
+                        borderRadius: BorderRadius.circular(tokens.radiusCard),
+                        border: Border.all(color: fin.hairlineBorder),
                       ),
                       child: const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                       ),
                     ),
                   );
@@ -354,21 +361,18 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                       isUser ? Alignment.centerRight : Alignment.centerLeft,
                   child: Container(
                     constraints: BoxConstraints(
-                      maxWidth: MediaQuery.of(context).size.width * 0.82,
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.82,
                     ),
                     margin: const EdgeInsets.symmetric(vertical: 6),
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: isUser
                           ? theme.colorScheme.primary
-                          : theme.colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(18),
+                          : fin.surfaceCard,
+                      borderRadius: BorderRadius.circular(tokens.radiusCard),
                       border: isUser
                           ? null
-                          : Border.all(
-                              color: theme.colorScheme.outlineVariant
-                                  .withAlpha(64),
-                            ),
+                          : Border.all(color: fin.hairlineBorder),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -379,8 +383,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                             child: Text(
                               msg.engineTag!,
                               style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.primary,
-                                fontWeight: FontWeight.bold,
+                                color: isUser
+                                    ? theme.colorScheme.onPrimary
+                                    : fin.positive,
                               ),
                             ),
                           ),
@@ -390,7 +395,6 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                             color: isUser
                                 ? theme.colorScheme.onPrimary
                                 : theme.colorScheme.onSurface,
-                            height: 1.38,
                           ),
                         ),
                         if (msg.actions.isNotEmpty) ...[
@@ -414,10 +418,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
               },
             ),
           ),
+          const Divider(height: 1),
           SizedBox(
-            height: 44,
+            height: 48,
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               scrollDirection: Axis.horizontal,
               itemCount: _quickPrompts.length,
               separatorBuilder: (_, _) => const SizedBox(width: 8),
@@ -428,7 +433,6 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 6),
           SafeArea(
             top: false,
             child: Padding(
@@ -450,16 +454,13 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                       controller: _controller,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _sendMessage(),
+                      onTapOutside: (_) =>
+                          FocusManager.instance.primaryFocus?.unfocus(),
                       decoration: InputDecoration(
-                        hintText:
-                            'Ask bot or tell it e.g. barcode 049000028904 is...',
-                        filled: true,
-                        fillColor: theme.colorScheme.surfaceContainerLow,
+                        hintText: 'Ask about budgets, debt, or spending...',
                         contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 12),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                          borderSide: BorderSide.none,
+                          horizontal: 14,
+                          vertical: 12,
                         ),
                       ),
                     ),
@@ -468,10 +469,13 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                   FilledButton(
                     onPressed: _isThinking ? null : () => _sendMessage(),
                     style: FilledButton.styleFrom(
-                      shape: const CircleBorder(),
-                      padding: const EdgeInsets.all(14),
+                      minimumSize: const Size(48, 48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(tokens.radiusControl),
+                      ),
+                      padding: EdgeInsets.zero,
                     ),
-                    child: const Icon(Icons.send),
+                    child: const Icon(Icons.arrow_upward_rounded),
                   ),
                 ],
               ),

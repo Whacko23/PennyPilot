@@ -1,12 +1,15 @@
-import 'package:isar/isar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:isar/isar.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
+import 'package:pennypilot/src/data/models/category_model.dart';
+import 'package:pennypilot/src/helpers/icon_helper.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/providers/database_provider.dart';
-import 'package:pennypilot/src/data/models/category_model.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 
-// Categories provider
 final categoriesProvider = StreamProvider<List<CategoryModel>>((ref) async* {
   final isar = ref.watch(isarProvider);
 
@@ -16,7 +19,6 @@ final categoriesProvider = StreamProvider<List<CategoryModel>>((ref) async* {
       .watch(fireImmediately: true);
 });
 
-// Merchant category mappings provider
 final merchantMappingsProvider =
     StreamProvider<List<MerchantCategoryMappingModel>>((ref) async* {
   final isar = ref.watch(isarProvider);
@@ -57,13 +59,29 @@ class _CategoryManagementScreenState
 
   @override
   Widget build(BuildContext context) {
+    final isIOS = AppTheme.isCupertinoPlatform(context);
     return Scaffold(
       appBar: AppBar(
+        centerTitle: isIOS,
         title: const Text('Category Management'),
+        actions: [
+          if (isIOS)
+            IconButton(
+              icon: const Icon(Icons.add),
+              tooltip: _tabController.index == 0 ? 'Add Category' : 'Add Mapping',
+              onPressed: () {
+                if (_tabController.index == 0) {
+                  _showAddCategoryDialog(context);
+                } else {
+                  _showAddMappingDialog(context);
+                }
+              },
+            ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
-            Tab(text: 'Categories', icon: Icon(Icons.category)),
+            Tab(text: 'Categories', icon: Icon(Icons.category_outlined)),
             Tab(text: 'Merchant Mapping', icon: Icon(Icons.link)),
           ],
         ),
@@ -76,23 +94,26 @@ class _CategoryManagementScreenState
               onAddMapping: () => _showAddMappingDialog(context)),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          if (_tabController.index == 0) {
-            _showAddCategoryDialog(context);
-          } else {
-            _showAddMappingDialog(context);
-          }
-        },
-        icon: const Icon(Icons.add),
-        label: Text(_tabController.index == 0 ? 'Add Category' : 'Add Mapping'),
-      ),
+      floatingActionButton: isIOS
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () {
+                if (_tabController.index == 0) {
+                  _showAddCategoryDialog(context);
+                } else {
+                  _showAddMappingDialog(context);
+                }
+              },
+              icon: const Icon(Icons.add),
+              label: Text(
+                  _tabController.index == 0 ? 'Add Category' : 'Add Mapping'),
+            ),
     );
   }
 
   Future<void> _showAddCategoryDialog(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
-    final createdName = await showDialog<String>(
+    final createdName = await AdaptiveDialog.show<String>(
       context: context,
       builder: (_) => const _AddCategoryDialog(),
     );
@@ -105,7 +126,7 @@ class _CategoryManagementScreenState
 
   Future<void> _showAddMappingDialog(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
-    final created = await showDialog<bool>(
+    final created = await AdaptiveDialog.show<bool>(
       context: context,
       builder: (_) => const _AddMappingDialog(),
     );
@@ -126,9 +147,29 @@ class _AddCategoryDialog extends ConsumerStatefulWidget {
 
 class _AddCategoryDialogState extends ConsumerState<_AddCategoryDialog> {
   final _nameController = TextEditingController();
-  String _selectedIcon = '📁';
-  String _selectedColor = '#6750A4';
+  String _selectedIcon = 'category';
+  String _selectedColor = '#0E6B5C';
   bool _isSaving = false;
+
+  static const _iconKeys = [
+    'category',
+    'shopping_cart',
+    'restaurant',
+    'directions_car',
+    'movie',
+    'local_hospital',
+    'flight',
+    'home',
+  ];
+
+  static const _palette = [
+    '#0E6B5C',
+    '#2B4C7E',
+    '#0277BD',
+    '#D97706',
+    '#B91C1C',
+    '#6D28D9',
+  ];
 
   @override
   void dispose() {
@@ -167,11 +208,13 @@ class _AddCategoryDialogState extends ConsumerState<_AddCategoryDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return AlertDialog(
       title: const Text('Add Category'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TextField(
               controller: _nameController,
@@ -182,48 +225,57 @@ class _AddCategoryDialogState extends ConsumerState<_AddCategoryDialog> {
               textCapitalization: TextCapitalization.words,
             ),
             const SizedBox(height: 16),
-            const Text('Select Icon'),
+            Text('Select Icon', style: theme.textTheme.labelLarge),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
-              children: ['📁', '🛒', '🍔', '⛽', '🎬', '💊', '✈️', '🏋️']
-                  .map((icon) => ChoiceChip(
-                        label: Text(icon, style: const TextStyle(fontSize: 24)),
-                        selected: _selectedIcon == icon,
-                        onSelected: (_) => setState(() => _selectedIcon = icon),
-                      ))
-                  .toList(),
+              runSpacing: 8,
+              children: _iconKeys.map((key) {
+                final selected = _selectedIcon == key;
+                return ChoiceChip(
+                  label: Icon(
+                    IconHelper.getIconData(key),
+                    size: 20,
+                    color: selected
+                        ? theme.colorScheme.onSecondaryContainer
+                        : theme.colorScheme.onSurface,
+                  ),
+                  selected: selected,
+                  onSelected: (_) => setState(() => _selectedIcon = key),
+                );
+              }).toList(),
             ),
             const SizedBox(height: 16),
-            const Text('Select Color'),
+            Text('Select Color', style: theme.textTheme.labelLarge),
             const SizedBox(height: 8),
             Wrap(
-              spacing: 8,
-              children: [
-                '#6750A4',
-                '#006C4C',
-                '#0277BD',
-                '#F57C00',
-                '#C2185B',
-                '#7B1FA2',
-              ]
-                  .map((color) => GestureDetector(
-                        onTap: () => setState(() => _selectedColor = color),
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: _parseHexColor(color),
-                            shape: BoxShape.circle,
-                            border: _selectedColor == color
-                                ? Border.all(color: Colors.white, width: 3)
-                                : null,
-                          ),
-                          child: _selectedColor == color
-                              ? const Icon(Icons.check, color: Colors.white)
+              spacing: 10,
+              runSpacing: 8,
+              children: _palette
+                  .map(
+                    (color) => InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => setState(() => _selectedColor = color),
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: _parseHexColor(color),
+                          shape: BoxShape.circle,
+                          border: _selectedColor == color
+                              ? Border.all(
+                                  color: theme.colorScheme.onSurface,
+                                  width: 2.5,
+                                )
                               : null,
                         ),
-                      ))
+                        child: _selectedColor == color
+                            ? const Icon(Icons.check,
+                                color: Colors.white, size: 18)
+                            : null,
+                      ),
+                    ),
+                  )
                   .toList(),
             ),
           ],
@@ -311,7 +363,7 @@ class _AddMappingDialogState extends ConsumerState<_AddMappingDialog> {
                   value: cat.id,
                   child: Row(
                     children: [
-                      Text(cat.icon, style: const TextStyle(fontSize: 20)),
+                      Icon(IconHelper.getIconData(cat.icon), size: 18),
                       const SizedBox(width: 8),
                       Text(cat.name),
                     ],
@@ -320,7 +372,7 @@ class _AddMappingDialogState extends ConsumerState<_AddMappingDialog> {
               }).toList(),
               onChanged: (value) => setState(() => _selectedCategoryId = value),
             ),
-            loading: () => const CircularProgressIndicator(),
+            loading: () => const CircularProgressIndicator.adaptive(),
             error: (_, _) => const Text('Error loading categories'),
           ),
         ],
@@ -340,14 +392,13 @@ class _AddMappingDialogState extends ConsumerState<_AddMappingDialog> {
 }
 
 Color _parseHexColor(String? hex) {
-  if (hex == null || hex.isEmpty) return const Color(0xFF6750A4);
+  if (hex == null || hex.isEmpty) return AppTheme.seedColor;
   final clean = hex.replaceFirst('#', '').trim();
   final parsed = int.tryParse(clean, radix: 16);
-  if (parsed == null) return const Color(0xFF6750A4);
+  if (parsed == null) return AppTheme.seedColor;
   return Color(clean.length <= 6 ? parsed + 0xFF000000 : parsed);
 }
 
-// Categories Tab
 class _CategoriesTab extends ConsumerWidget {
   final VoidCallback onAddCategory;
   const _CategoriesTab({required this.onAddCategory});
@@ -355,29 +406,29 @@ class _CategoriesTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final categoriesAsync = ref.watch(categoriesProvider);
+    final bottomPad = 96 + MediaQuery.paddingOf(context).bottom;
 
     return categoriesAsync.when(
       data: (categories) {
         if (categories.isEmpty) {
           return EmptyState(
-            icon: Icons.category,
+            icon: Icons.category_outlined,
             title: 'No Categories Yet',
             message: 'Create custom categories to organize your transactions',
-            action: FilledButton.icon(
+            action: AdaptiveButton(
               onPressed: onAddCategory,
-              icon: const Icon(Icons.add),
-              label: const Text('Add Category'),
+              icon: Icons.add,
+              label: 'Add Category',
             ),
           );
         }
 
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
+        return ListView.separated(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
           itemCount: categories.length,
-          itemBuilder: (context, index) {
-            final category = categories[index];
-            return _CategoryCard(category: category);
-          },
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
+          itemBuilder: (context, index) =>
+              _CategoryCard(category: categories[index]),
         );
       },
       loading: () => const LoadingState(message: 'Loading categories...'),
@@ -390,7 +441,6 @@ class _CategoriesTab extends ConsumerWidget {
   }
 }
 
-// Category Card Widget
 class _CategoryCard extends ConsumerWidget {
   final CategoryModel category;
 
@@ -399,24 +449,21 @@ class _CategoryCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final color = _parseHexColor(category.color);
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+    return SurfaceCard(
+      padding: EdgeInsets.zero,
       child: ListTile(
         leading: Container(
-          width: 48,
-          height: 48,
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
-            color: color.withAlpha(51),
-            borderRadius: BorderRadius.circular(12),
+            color: color.withAlpha(32),
+            borderRadius: BorderRadius.circular(tokens.radiusControl),
           ),
-          child: Center(
-            child: Text(
-              category.icon,
-              style: const TextStyle(fontSize: 24),
-            ),
-          ),
+          child: Icon(IconHelper.getIconData(category.icon), color: color),
         ),
         title: Text(category.name),
         subtitle: Text(
@@ -432,46 +479,30 @@ class _CategoryCard extends ConsumerWidget {
                 labelStyle: theme.textTheme.labelSmall,
                 padding: EdgeInsets.zero,
               ),
-            const SizedBox(width: 8),
-            PopupMenuButton(
-              itemBuilder: (context) => [
-                const PopupMenuItem(
-                  value: 'edit',
-                  child: Row(
-                    children: [
-                      Icon(Icons.edit),
-                      SizedBox(width: 8),
-                      Text('Edit'),
-                    ],
-                  ),
-                ),
-                if (!category.isSystem)
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete, color: Colors.red),
-                        SizedBox(width: 8),
-                        Text('Delete', style: TextStyle(color: Colors.red)),
-                      ],
-                    ),
-                  ),
-              ],
-              onSelected: (value) async {
-                if (value == 'delete') {
+            if (!category.isSystem)
+              IconButton(
+                icon: Icon(Icons.delete_outline, color: fin.negative),
+                tooltip: 'Delete category',
+                onPressed: () async {
+                  final ok = await AdaptiveDialog.confirm(
+                    context,
+                    title: 'Delete "${category.name}"?',
+                    message: 'Existing transactions keep their label cleanly.',
+                    confirmLabel: 'Delete',
+                    destructive: true,
+                  );
+                  if (!ok) return;
                   final isar = ref.read(isarProvider);
                   await isar.writeTxn(() async {
                     await isar.categoryModels.delete(category.id);
                   });
-
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Category deleted')),
                     );
                   }
-                }
-              },
-            ),
+                },
+              ),
           ],
         ),
       ),
@@ -479,7 +510,6 @@ class _CategoryCard extends ConsumerWidget {
   }
 }
 
-// Merchant Mapping Tab
 class _MerchantMappingTab extends ConsumerWidget {
   final VoidCallback onAddMapping;
   const _MerchantMappingTab({required this.onAddMapping});
@@ -487,6 +517,7 @@ class _MerchantMappingTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mappingsAsync = ref.watch(merchantMappingsProvider);
+    final bottomPad = 96 + MediaQuery.paddingOf(context).bottom;
 
     return mappingsAsync.when(
       data: (mappings) {
@@ -495,21 +526,20 @@ class _MerchantMappingTab extends ConsumerWidget {
             icon: Icons.link,
             title: 'No Merchant Mappings',
             message: 'Map merchants to categories for automatic organization',
-            action: FilledButton.icon(
+            action: AdaptiveButton(
               onPressed: onAddMapping,
-              icon: const Icon(Icons.add),
-              label: const Text('Add Mapping'),
+              icon: Icons.add,
+              label: 'Add Mapping',
             ),
           );
         }
 
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
+        return ListView.separated(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
           itemCount: mappings.length,
-          itemBuilder: (context, index) {
-            final mapping = mappings[index];
-            return _MerchantMappingCard(mapping: mapping);
-          },
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
+          itemBuilder: (context, index) =>
+              _MerchantMappingCard(mapping: mappings[index]),
         );
       },
       loading: () => const LoadingState(message: 'Loading mappings...'),
@@ -522,7 +552,6 @@ class _MerchantMappingTab extends ConsumerWidget {
   }
 }
 
-// Merchant Mapping Card Widget
 class _MerchantMappingCard extends ConsumerWidget {
   final MerchantCategoryMappingModel mapping;
 
@@ -531,24 +560,25 @@ class _MerchantMappingCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final fin = FinancialColors.of(context);
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+    return SurfaceCard(
+      padding: EdgeInsets.zero,
       child: ListTile(
-        leading: const Icon(Icons.store),
+        leading: const Icon(Icons.store_outlined),
         title: Text(mapping.merchantName),
         subtitle: Text(
           mapping.isAutomatic ? 'Automatic mapping' : 'Manual mapping',
           style: theme.textTheme.bodySmall,
         ),
         trailing: IconButton(
-          icon: const Icon(Icons.delete, color: Colors.red),
+          icon: Icon(Icons.delete_outline, color: fin.negative),
+          tooltip: 'Delete mapping',
           onPressed: () async {
             final isar = ref.read(isarProvider);
             await isar.writeTxn(() async {
               await isar.merchantCategoryMappingModels.delete(mapping.id);
             });
-
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text('Mapping deleted')),

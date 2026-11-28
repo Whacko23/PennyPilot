@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:pennypilot/src/core/theme/app_theme.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
+import 'package:pennypilot/src/presentation/providers/privacy_provider.dart';
 
-/// Widget to display currency amounts with proper formatting
+/// Displays currency amounts with tabular numerals and optional balance privacy masking.
 class AmountDisplay extends ConsumerWidget {
   final double amount;
   final String? currency;
@@ -12,6 +13,7 @@ class AmountDisplay extends ConsumerWidget {
   final bool showCurrency;
   final bool showSign;
   final bool monospace;
+  final bool privacySensitive;
 
   const AmountDisplay({
     super.key,
@@ -21,41 +23,58 @@ class AmountDisplay extends ConsumerWidget {
     this.showCurrency = true,
     this.showSign = false,
     this.monospace = true,
+    this.privacySensitive = true,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final appCurrency = currency ?? ref.watch(appStateProvider).currencyCode;
+    String appCurrency = currency ?? 'USD';
+    if (currency == null) {
+      try {
+        appCurrency = ref.watch(appStateProvider).currencyCode;
+      } catch (_) {}
+    }
+    var masked = false;
+    if (privacySensitive) {
+      try {
+        masked = ref.watch(isSensitiveDataMaskedProvider);
+      } catch (_) {}
+    }
 
+    final symbol = showCurrency ? CurrencyInfo.getSymbol(appCurrency) : '';
     final formatter = NumberFormat.currency(
-      symbol: showCurrency ? _getCurrencySymbol(appCurrency) : '',
+      symbol: symbol,
       decimalDigits: 2,
     );
 
-    String formattedAmount = formatter.format(amount.abs());
+    String formattedAmount = masked ? '$symbol••••' : formatter.format(amount.abs());
 
-    if (showSign && amount != 0) {
+    if (!masked && showSign && amount != 0) {
       formattedAmount = '${amount > 0 ? '+' : '-'}$formattedAmount';
     }
 
-    final textStyle = style ??
+    final baseStyle = style ??
         (monospace
             ? AppTheme.monospaceAmount(context)
             : theme.textTheme.bodyLarge);
+    final finalStyle = monospace
+        ? AppTheme.tabularStyle(baseStyle)
+        : baseStyle;
 
-    return Text(
-      formattedAmount,
-      style: textStyle,
+    return Semantics(
+      label: masked ? 'Amount hidden' : formattedAmount,
+      child: Text(
+        formattedAmount,
+        style: finalStyle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
-  }
-
-  String _getCurrencySymbol(String code) {
-    return CurrencyInfo.getSymbol(code);
   }
 }
 
-/// Compact amount chip
+/// Compact amount chip using hairline card surface tokens.
 class AmountChip extends StatelessWidget {
   final double amount;
   final String? currency;
@@ -73,12 +92,14 @@ class AmountChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: backgroundColor ?? theme.colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(8),
+        color: backgroundColor ?? theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
+        border: Border.all(color: FinancialColors.of(context).hairlineBorder),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -86,9 +107,7 @@ class AmountChip extends StatelessWidget {
           if (label != null) ...[
             Text(
               label!,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              style: theme.textTheme.labelMedium,
             ),
             const SizedBox(width: 8),
           ],
@@ -96,6 +115,7 @@ class AmountChip extends StatelessWidget {
             amount: amount,
             currency: currency,
             style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurface,
               fontWeight: FontWeight.w600,
             ),
             monospace: true,

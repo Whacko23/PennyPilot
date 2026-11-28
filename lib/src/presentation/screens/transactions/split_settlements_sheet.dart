@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/budget_provider.dart';
+import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
 import 'package:pennypilot/src/services/budget_service.dart';
 
 class SplitSettlementsSheet extends ConsumerWidget {
@@ -11,6 +13,7 @@ class SplitSettlementsSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
     final splitsAsync = ref.watch(allSplitsProvider);
     final symbol =
         CurrencyInfo.getSymbol(ref.watch(appStateProvider).currencyCode);
@@ -18,7 +21,12 @@ class SplitSettlementsSheet extends ConsumerWidget {
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        padding: EdgeInsets.fromLTRB(
+          tokens.spaceLg,
+          tokens.spaceMd,
+          tokens.spaceLg,
+          tokens.spaceLg,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -26,25 +34,25 @@ class SplitSettlementsSheet extends ConsumerWidget {
             Row(
               children: [
                 Icon(Icons.call_split, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
+                SizedBox(width: tokens.spaceSm),
                 Expanded(
                   child: Text(
                     'Bill Splits & Reimbursements',
-                    style: theme.textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.bold),
+                    style: theme.textTheme.titleLarge,
                   ),
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
+                  tooltip: 'Close',
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: tokens.spaceSm),
             splitsAsync.when(
-              loading: () => const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
+              loading: () => Padding(
+                padding: EdgeInsets.all(tokens.spaceLg),
+                child: const Center(child: CircularProgressIndicator.adaptive()),
               ),
               error: (e, _) => Text('Error loading splits: $e'),
               data: (items) {
@@ -57,14 +65,11 @@ class SplitSettlementsSheet extends ConsumerWidget {
                     owed.fold<double>(0.0, (s, i) => s + i.split.amount);
 
                 if (items.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 28),
-                    child: Center(
-                      child: Text(
-                        'No split bills recorded yet.\nOpen any transaction and tap "Split Bill".',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
+                  return const EmptyState(
+                    icon: Icons.call_split,
+                    title: 'No split bills recorded',
+                    message:
+                        'Open any transaction and tap "Split Bill" to track shared expenses.',
                   );
                 }
 
@@ -74,21 +79,24 @@ class SplitSettlementsSheet extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: EdgeInsets.all(tokens.spaceMd),
                         decoration: BoxDecoration(
                           color: theme.colorScheme.primaryContainer
-                              .withAlpha(90),
-                          borderRadius: BorderRadius.circular(14),
+                              .withValues(alpha: 0.45),
+                          borderRadius:
+                              BorderRadius.circular(tokens.radiusControl),
                         ),
                         child: Text(
                           'Pending reimbursements (excluding Personal): '
                           '${money.format(pendingTotal)} across ${owed.length} split(s)',
-                          style: theme.textTheme.bodySmall?.copyWith(
+                          style: AppTheme.tabularStyle(
+                            theme.textTheme.bodySmall,
+                          ).copyWith(
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      SizedBox(height: tokens.spaceSm),
                       Flexible(
                         child: ListView.separated(
                           shrinkWrap: true,
@@ -102,7 +110,7 @@ class SplitSettlementsSheet extends ConsumerWidget {
                                     .trim()
                                     .toLowerCase() ==
                                 'personal';
-                            return CheckboxListTile(
+                            return CheckboxListTile.adaptive(
                               value: item.split.isReimbursed,
                               controlAffinity: ListTileControlAffinity.leading,
                               onChanged: (checked) async {
@@ -115,7 +123,9 @@ class SplitSettlementsSheet extends ConsumerWidget {
                               },
                               title: Text(
                                 '${item.split.participant} • ${money.format(item.split.amount)}',
-                                style: TextStyle(
+                                style: AppTheme.tabularStyle(
+                                  theme.textTheme.bodyMedium,
+                                ).copyWith(
                                   fontWeight: FontWeight.w600,
                                   decoration: item.split.isReimbursed
                                       ? TextDecoration.lineThrough
@@ -127,11 +137,12 @@ class SplitSettlementsSheet extends ConsumerWidget {
                                 '${isPersonal ? ' (Personal share)' : item.split.isReimbursed ? ' • Settled' : ' • Awaiting reimbursement'}',
                               ),
                               secondary: IconButton(
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.delete_outline,
-                                  size: 19,
-                                  color: Colors.red,
+                                  size: 20,
+                                  color: theme.colorScheme.error,
                                 ),
+                                tooltip: 'Delete split',
                                 onPressed: () async {
                                   await ref
                                       .read(budgetServiceProvider)

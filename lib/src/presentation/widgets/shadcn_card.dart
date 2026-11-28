@@ -1,90 +1,94 @@
 import 'package:flutter/material.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 
-class ShadcnCard extends StatelessWidget {
+/// Clean hairline-bordered surface container following shared AppTokens and
+/// FinancialColors instead of mixed web-port or elevated-shadow boxes.
+class SurfaceCard extends StatelessWidget {
   final Widget child;
   final String? title;
   final String? subtitle;
   final Widget? trailing;
   final EdgeInsetsGeometry padding;
+  final Color? backgroundColor;
+  final Color? borderColor;
+  final VoidCallback? onTap;
 
-  const ShadcnCard({
+  const SurfaceCard({
     super.key,
     required this.child,
     this.title,
     this.subtitle,
     this.trailing,
-    this.padding = const EdgeInsets.all(20),
+    this.padding = const EdgeInsets.all(16),
+    this.backgroundColor,
+    this.borderColor,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
+    final radius = BorderRadius.circular(tokens.radiusCard);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF09090B) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? const Color(0xFF27272A) : const Color(0xFFE4E4E7),
-          width: 1,
-        ),
-        boxShadow: [
-          if (!isDark)
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (title != null || trailing != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (title != null)
+                        Text(
+                          title!,
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      if (subtitle != null)
+                        Text(
+                          subtitle!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (trailing != null) trailing!,
+              ],
             ),
-        ],
+          ),
+        Padding(
+          padding: padding,
+          child: child,
+        ),
+      ],
+    );
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: backgroundColor ?? fin.surfaceCard,
+        borderRadius: radius,
+        border: Border.all(color: borderColor ?? fin.hairlineBorder),
       ),
       child: Material(
         type: MaterialType.transparency,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: radius,
         clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (title != null || trailing != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (title != null)
-                            Text(
-                              title!,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: -0.5,
-                              ),
-                            ),
-                          if (subtitle != null)
-                            Text(
-                              subtitle!,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.textTheme.bodySmall?.color
-                                    ?.withValues(alpha: 0.6),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (trailing != null) trailing!,
-                  ],
-                ),
-              ),
-            Padding(
-              padding: padding,
-              child: child,
-            ),
-          ],
-        ),
+        child: onTap != null
+            ? InkWell(onTap: onTap, borderRadius: radius, child: content)
+            : content,
       ),
     );
   }
 }
+
+/// Preserved alias so existing call sites automatically adopt SurfaceCard tokens.
+typedef ShadcnCard = SurfaceCard;

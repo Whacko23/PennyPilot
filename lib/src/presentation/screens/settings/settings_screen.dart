@@ -1,26 +1,28 @@
 import 'package:flutter/material.dart';
-import 'package:pennypilot/src/presentation/screens/settings/manage_categories_screen.dart';
-import 'package:pennypilot/src/presentation/screens/settings/privacy_security_screen.dart';
-import 'package:pennypilot/src/presentation/screens/settings/backup_screen.dart';
-import 'package:pennypilot/src/presentation/screens/converter/converter_screen.dart';
-import 'package:pennypilot/src/presentation/screens/settings/privacy_audit_screen.dart';
-import 'package:pennypilot/src/presentation/screens/settings/email_scanner_controls_screen.dart';
-import 'package:pennypilot/src/presentation/screens/settings/local_llm_settings_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
+import 'package:pennypilot/src/localization/generated/app_localizations.dart';
+import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
+import 'package:pennypilot/src/presentation/providers/data_providers.dart'
+    show llmExtractionServiceProvider;
+import 'package:pennypilot/src/presentation/providers/email_provider.dart';
+import 'package:pennypilot/src/presentation/providers/theme_provider.dart';
 import 'package:pennypilot/src/presentation/screens/accounts/accounts_debt_screen.dart';
 import 'package:pennypilot/src/presentation/screens/budgets/budgets_screen.dart';
+import 'package:pennypilot/src/presentation/screens/converter/converter_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/backup_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/email_scanner_controls_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/local_llm_settings_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/manage_accounts_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/manage_categories_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/privacy_audit_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/privacy_security_screen.dart';
 import 'package:pennypilot/src/presentation/screens/settings/wallet_tap_setup_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
-import 'package:pennypilot/src/presentation/providers/data_providers.dart' show llmExtractionServiceProvider;
-
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pennypilot/src/presentation/providers/theme_provider.dart';
-import 'package:pennypilot/src/presentation/providers/email_provider.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 import 'package:pennypilot/src/services/auth_service.dart';
-
-import 'package:pennypilot/src/presentation/screens/settings/manage_accounts_screen.dart';
-import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:pennypilot/src/localization/generated/app_localizations.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -35,25 +37,78 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final connectedEmails =
         ref.watch(authServiceProvider.notifier).connectedEmails;
     final l10n = AppLocalizations.of(context)!;
+    final isIOS = AppTheme.isCupertinoPlatform(context);
+    final bottomPad = 32 + MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
       body: CustomScrollView(
         slivers: [
-          SliverAppBar.large(title: Text(l10n.settings)),
-          SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+          SliverAppBar(
+            pinned: true,
+            centerTitle: isIOS,
+            title: Text(l10n.settings),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
                 _settingsSectionHeader(context, l10n.appearance),
                 _appearanceSection(context, l10n),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 _settingsSectionHeader(context, l10n.accounts),
-                _groupWrapper(
-                  context,
+                SurfaceCard(
+                  padding: EdgeInsets.zero,
                   child: Column(
                     children: [
                       ListTile(
-                        leading: const Icon(Icons.manage_accounts),
+                        leading: const Icon(Icons.account_balance_wallet_outlined),
+                        title: const Text('Accounts, Family Debt & APR'),
+                        subtitle: const Text(
+                          'Local balances, income, savings goals & payoff plan',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => _push(context, const AccountsDebtScreen()),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      ListTile(
+                        leading: const Icon(Icons.pie_chart_outline),
+                        title: const Text('Budgets & Category Limits'),
+                        subtitle: const Text(
+                          'Monthly caps, rollovers & category progress',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => _push(context, const BudgetsScreen()),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      ListTile(
+                        leading: const Icon(Icons.contactless_outlined),
+                        title: Text(
+                          isIOS
+                              ? 'Apple Pay Shortcut Popups'
+                              : 'Google Wallet & Tap Popups',
+                        ),
+                        subtitle: Text(
+                          isIOS
+                              ? 'iOS Shortcuts automation & Android capture'
+                              : 'Android tap notifications & Apple Shortcut setup',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => _push(context, const WalletTapSetupScreen()),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      ListTile(
+                        leading: const Icon(Icons.upload_file_outlined),
+                        title: const Text('Import Bank Statement'),
+                        subtitle: const Text('CSV, PDF, or statement screenshot'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => _push(
+                          context,
+                          const BankStatementImportScreen(),
+                        ),
+                      ),
+                      const Divider(height: 1, indent: 56),
+                      ListTile(
+                        leading: const Icon(Icons.manage_accounts_outlined),
                         title: Text(l10n.manageConnectedAccounts),
                         subtitle: Text(
                           connectedEmails.isEmpty
@@ -61,85 +116,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               : l10n.accountsConnected(connectedEmails.length),
                         ),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const ManageAccountsScreen(),
-                          ),
-                        ),
+                        onTap: () => _push(context, const ManageAccountsScreen()),
                       ),
+                      const Divider(height: 1, indent: 56),
                       ListTile(
                         leading: const Icon(Icons.tune),
                         title: Text(l10n.emailScannerControls),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
+                        onTap: () => _push(
                           context,
-                          MaterialPageRoute(
-                            builder: (context) =>
-                                const EmailScannerControlsScreen(),
-                          ),
-                        ),
-                      ),
-                      ListTile(
-                        leading: const Icon(Icons.account_balance_outlined),
-                        title: const Text('Import Bank Statement'),
-                        subtitle: const Text(
-                            'CSV, PDF, or screenshot • Monthly expenditure & subs'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) =>
-                                const BankStatementImportScreen(),
-                          ),
-                        ),
-                      ),
-                      ListTile(
-                        leading: const Icon(Icons.account_balance_wallet_outlined),
-                        title: const Text('Accounts, Family Debt & APR'),
-                        subtitle: const Text(
-                            'Track balances, multi-person debts & payoff order'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const AccountsDebtScreen(),
-                          ),
-                        ),
-                      ),
-                      ListTile(
-                        leading: const Icon(Icons.pie_chart_outline),
-                        title: const Text('Budgets & Category Limits'),
-                        subtitle: const Text(
-                            'Monthly limit, rollovers & per-category progress'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const BudgetsScreen(),
-                          ),
-                        ),
-                      ),
-                      ListTile(
-                        leading: const Icon(Icons.contactless_outlined),
-                        title: const Text('Apple Pay & Google Wallet Popups'),
-                        subtitle: const Text(
-                            'Shortcut deep-link & Android wallet tap capture'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const WalletTapSetupScreen(),
-                          ),
+                          const EmailScannerControlsScreen(),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 _settingsSectionHeader(context, l10n.general),
-                _groupWrapper(
-                  context,
+                SurfaceCard(
+                  padding: EdgeInsets.zero,
                   child: Column(
                     children: [
                       ListTile(
@@ -158,6 +153,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => _showCurrencyPicker(context, ref),
                       ),
+                      const Divider(height: 1, indent: 56),
                       ListTile(
                         leading: const Icon(Icons.language),
                         title: Text(l10n.language),
@@ -169,103 +165,81 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => _showLanguagePicker(context, ref),
                       ),
+                      const Divider(height: 1, indent: 56),
                       ListTile(
-                        leading: const Icon(Icons.category),
+                        leading: const Icon(Icons.category_outlined),
                         title: Text(l10n.manageCategories),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) =>
-                                const ManageCategoriesScreen(),
-                          ),
-                        ),
+                        onTap: () =>
+                            _push(context, const ManageCategoriesScreen()),
                       ),
+                      const Divider(height: 1, indent: 56),
                       ListTile(
-                        leading: const Icon(Icons.calculate),
+                        leading: const Icon(Icons.calculate_outlined),
                         title: Text(l10n.currencyConverter),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) =>
-                                const CurrencyConverterScreen(),
-                          ),
-                        ),
+                        onTap: () =>
+                            _push(context, const CurrencyConverterScreen()),
                       ),
+                      const Divider(height: 1, indent: 56),
                       ListTile(
-                        leading: const Icon(Icons.security),
+                        leading: const Icon(Icons.security_outlined),
                         title: Text(l10n.privacySecurity),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const PrivacySecurityScreen(),
-                          ),
-                        ),
+                        onTap: () =>
+                            _push(context, const PrivacySecurityScreen()),
                       ),
+                      const Divider(height: 1, indent: 56),
                       ListTile(
-                        leading: const Icon(Icons.verified_user),
+                        leading: const Icon(Icons.verified_user_outlined),
                         title: Text(l10n.privacyAudit),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const PrivacyAuditScreen(),
-                          ),
-                        ),
+                        onTap: () => _push(context, const PrivacyAuditScreen()),
                       ),
+                      const Divider(height: 1, indent: 56),
                       ListTile(
-                        leading: const Icon(Icons.refresh),
+                        leading: const Icon(Icons.sync_outlined),
                         title: Text(l10n.rescanEmails),
                         onTap: () => _rescanEmails(context, l10n),
                       ),
+                      const Divider(height: 1, indent: 56),
                       ListTile(
-                        leading: const Icon(Icons.memory),
+                        leading: const Icon(Icons.memory_outlined),
                         title: const Text('On-Device Local LLM'),
                         subtitle: Text(
                           ref.watch(llmExtractionServiceProvider).isInitialized
                               ? 'Active: ${ref.watch(llmExtractionServiceProvider).activeModelName}'
-                              : 'Manage mobile GGUF models (llama.cpp)',
+                              : 'Manage offline GGUF models (llama.cpp)',
                         ),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) =>
-                                const LocalLlmSettingsScreen(),
-                          ),
-                        ),
+                        onTap: () =>
+                            _push(context, const LocalLlmSettingsScreen()),
                       ),
+                      const Divider(height: 1, indent: 56),
                       ListTile(
-                        leading: const Icon(Icons.backup),
+                        leading: const Icon(Icons.backup_outlined),
                         title: Text(l10n.backups),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const BackupScreen(),
-                          ),
-                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => _push(context, const BackupScreen()),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 _settingsSectionHeader(context, 'About'),
-                _groupWrapper(
-                  context,
+                SurfaceCard(
+                  padding: EdgeInsets.zero,
                   child: ListTile(
                     leading: const Icon(Icons.info_outline),
                     title: Text(l10n.aboutPennyPilot),
-                    subtitle: const Text('alpha.2.2'),
+                    subtitle: const Text('v2.0 Local-First Ledger'),
                     onTap: () => launchUrl(
-                      Uri.parse('https://github.com/Its-Juice/PennyPilot'),
+                      Uri.parse('https://github.com/Whacko23/PennyPilot'),
                       mode: LaunchMode.externalApplication,
                     ),
                   ),
                 ),
-                const SizedBox(height: 48),
-              ],
+              ]),
             ),
           ),
         ],
@@ -273,34 +247,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Widget _settingsSectionHeader(BuildContext context, String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 16, 16, 12),
-      child: Text(
-        title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: Theme.of(context).colorScheme.primary,
-              letterSpacing: 1.2,
-              fontWeight: FontWeight.bold,
-            ),
-      ),
+  Future<void> _push(BuildContext context, Widget page) {
+    return Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => page),
     );
   }
 
-  Widget _groupWrapper(BuildContext context, {required Widget child}) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: Theme.of(context).colorScheme.outlineVariant.withAlpha(51),
+  Widget _settingsSectionHeader(BuildContext context, String title) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+      child: Text(
+        title,
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
         ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Material(
-        type: MaterialType.transparency,
-        child: child,
       ),
     );
   }
@@ -308,46 +269,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget _appearanceSection(BuildContext context, AppLocalizations l10n) {
     final themeMode = ref.watch(themeModeProvider);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: SegmentedButton<ThemeMode>(
-            showSelectedIcon: false,
-            segments: [
-              ButtonSegment(
-                value: ThemeMode.light,
-                label: Text(l10n.light),
-                icon: const Icon(Icons.light_mode_outlined),
-              ),
-              ButtonSegment(
-                value: ThemeMode.dark,
-                label: Text(l10n.dark),
-                icon: const Icon(Icons.dark_mode_outlined),
-              ),
-              ButtonSegment(
-                value: ThemeMode.system,
-                label: Text(l10n.system),
-                icon: const Icon(Icons.brightness_auto),
-              ),
-            ],
-            selected: {themeMode.mode},
-            onSelectionChanged: (Set<ThemeMode> newSelection) {
-              ref
-                  .read(themeModeProvider.notifier)
-                  .setThemeMode(newSelection.first);
-            },
-          ),
+        AdaptiveSegmentedControl<ThemeMode>(
+          values: const [ThemeMode.light, ThemeMode.dark, ThemeMode.system],
+          labels: {
+            ThemeMode.light: l10n.light,
+            ThemeMode.dark: l10n.dark,
+            ThemeMode.system: l10n.system,
+          },
+          icons: const {
+            ThemeMode.light: Icons.light_mode_outlined,
+            ThemeMode.dark: Icons.dark_mode_outlined,
+            ThemeMode.system: Icons.brightness_auto_outlined,
+          },
+          selected: themeMode.mode,
+          onChanged: (mode) =>
+              ref.read(themeModeProvider.notifier).setThemeMode(mode),
         ),
-        const SizedBox(height: 12),
-        _groupWrapper(
-          context,
-          child: SwitchListTile(
-            title: Text(l10n.pitchBlackOled),
-            subtitle: Text(l10n.oledDescription),
+        const SizedBox(height: 10),
+        SurfaceCard(
+          padding: EdgeInsets.zero,
+          child: AdaptiveSwitchTile(
+            leading: const Icon(Icons.contrast_outlined),
+            title: l10n.pitchBlackOled,
+            subtitle: l10n.oledDescription,
             value: themeMode.isOledMode,
             onChanged: (bool value) =>
                 ref.read(themeModeProvider.notifier).setOledMode(value),
-            secondary: const Icon(Icons.auto_awesome),
           ),
         ),
       ],
@@ -359,48 +308,48 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     AppLocalizations l10n,
   ) async {
     try {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.scanningEmails)));
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.scanningEmails)));
       await ref.read(emailServiceProvider).scanEmails();
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.scanComplete)));
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(l10n.scanComplete)));
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.scanFailed(e.toString()))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.scanFailed(e.toString()))),
+        );
       }
     }
   }
 
   void _showCurrencyPicker(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet(
+    final fin = FinancialColors.of(context);
+    AdaptiveSheet.show<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) => DraggableScrollableSheet(
+      builder: (sheetCtx) => DraggableScrollableSheet(
         initialChildSize: 0.7,
         minChildSize: 0.5,
         maxChildSize: 0.95,
         expand: false,
-        builder: (context, scrollController) => Column(
+        builder: (ctx, scrollController) => Column(
           children: [
             Padding(
-              padding: const EdgeInsets.all(16.0),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
               child: Text(
-                AppLocalizations.of(context)!.selectCurrency,
-                style: Theme.of(context).textTheme.titleLarge,
+                AppLocalizations.of(ctx)!.selectCurrency,
+                style: Theme.of(ctx).textTheme.titleLarge,
               ),
             ),
+            const Divider(height: 1),
             Expanded(
               child: ListView.builder(
                 controller: scrollController,
                 itemCount: popularCurrencies.length,
-                itemBuilder: (context, index) {
+                itemBuilder: (ctx, index) {
                   final currency = popularCurrencies[index];
                   final isSelected =
                       ref.watch(appStateProvider).currencyCode == currency.code;
@@ -408,27 +357,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   return ListTile(
                     leading: CircleAvatar(
                       backgroundColor: isSelected
-                          ? Theme.of(context).colorScheme.primaryContainer
-                          : Theme.of(context).colorScheme.surfaceContainerHigh,
+                          ? Theme.of(ctx).colorScheme.primaryContainer
+                          : Theme.of(ctx).colorScheme.surfaceContainerHigh,
                       child: Text(
                         currency.symbol,
                         style: TextStyle(
                           color: isSelected
-                              ? Theme.of(context).colorScheme.onPrimaryContainer
-                              : Theme.of(context).colorScheme.onSurface,
+                              ? Theme.of(ctx).colorScheme.onPrimaryContainer
+                              : Theme.of(ctx).colorScheme.onSurface,
                         ),
                       ),
                     ),
                     title: Text(currency.name),
                     subtitle: Text(currency.code),
                     trailing: isSelected
-                        ? const Icon(Icons.check, color: Colors.green)
+                        ? Icon(Icons.check, color: fin.positive)
                         : null,
                     onTap: () {
                       ref
                           .read(appStateProvider.notifier)
                           .setCurrency(currency.code);
-                      Navigator.pop(context);
+                      Navigator.pop(sheetCtx);
                     },
                   );
                 },
@@ -441,56 +390,60 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   void _showLanguagePicker(BuildContext context, WidgetRef ref) {
-    final languages = [
+    final fin = FinancialColors.of(context);
+    const languages = [
       {'code': 'en', 'name': 'English', 'native': 'English'},
       {'code': 'de', 'name': 'German', 'native': 'Deutsch'},
       {'code': 'fr', 'name': 'French', 'native': 'Français'},
       {'code': 'el', 'name': 'Greek', 'native': 'Ελληνικά'},
     ];
 
-    showModalBottomSheet(
+    AdaptiveSheet.show<void>(
       context: context,
-      builder: (context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-              child: Text(
-                AppLocalizations.of(context)!.selectLanguage,
-                style: Theme.of(context).textTheme.titleLarge,
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                child: Text(
+                  AppLocalizations.of(sheetCtx)!.selectLanguage,
+                  style: Theme.of(sheetCtx).textTheme.titleLarge,
+                ),
               ),
-            ),
-            ...languages.map((lang) {
-              final isSelected =
-                  ref.watch(appStateProvider).languageCode == lang['code'];
-              return ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: isSelected
-                      ? Theme.of(context).colorScheme.primaryContainer
-                      : Theme.of(context).colorScheme.surfaceContainerHigh,
-                  child: Text(
-                    lang['native']![0].toUpperCase(),
-                    style: TextStyle(
-                      color: isSelected
-                          ? Theme.of(context).colorScheme.onPrimaryContainer
-                          : Theme.of(context).colorScheme.onSurface,
+              ...languages.map((lang) {
+                final isSelected =
+                    ref.watch(appStateProvider).languageCode == lang['code'];
+                return ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: isSelected
+                        ? Theme.of(sheetCtx).colorScheme.primaryContainer
+                        : Theme.of(sheetCtx).colorScheme.surfaceContainerHigh,
+                    child: Text(
+                      lang['native']![0].toUpperCase(),
+                      style: TextStyle(
+                        color: isSelected
+                            ? Theme.of(sheetCtx).colorScheme.onPrimaryContainer
+                            : Theme.of(sheetCtx).colorScheme.onSurface,
+                      ),
                     ),
                   ),
-                ),
-                title: Text(lang['native']!),
-                subtitle: Text(lang['name']!),
-                trailing: isSelected
-                    ? const Icon(Icons.check, color: Colors.green)
-                    : null,
-                onTap: () {
-                  ref.read(appStateProvider.notifier).setLanguage(lang['code']);
-                  Navigator.pop(context);
-                },
-              );
-            }),
-          ],
+                  title: Text(lang['native']!),
+                  subtitle: Text(lang['name']!),
+                  trailing: isSelected
+                      ? Icon(Icons.check, color: fin.positive)
+                      : null,
+                  onTap: () {
+                    ref.read(appStateProvider.notifier).setLanguage(lang['code']);
+                    Navigator.pop(sheetCtx);
+                  },
+                );
+              }),
+            ],
+          ),
         ),
       ),
     );

@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/data/models/subscription_model.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/screens/settings/local_llm_settings_screen.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 import 'package:pennypilot/src/services/llm_extraction_service.dart';
 import '../../widgets/scanner/premium_ocr_scanner.dart';
@@ -55,15 +57,14 @@ class _SubscriptionIntelligenceDashboardState
     final statsAsync = ref.watch(subscriptionStatsProvider);
     final llm = ref.watch(llmExtractionServiceProvider);
     final l10n = AppLocalizations.of(context)!;
+    final tokens = AppTokens.of(context);
     final appCurrency = ref.watch(appStateProvider).currencyCode;
     final currencySymbol = CurrencyInfo.getSymbol(appCurrency);
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          l10n.intelligence,
-          style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: -1),
-        ),
+    return AdaptiveScaffold(
+      appBar: AdaptiveAppBar(
+        title: l10n.intelligence,
         actions: [
           IconButton(
             icon: const Icon(Icons.subscriptions_outlined),
@@ -75,9 +76,10 @@ class _SubscriptionIntelligenceDashboardState
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                   )
                 : const Icon(Icons.refresh),
+            tooltip: 'Refresh intelligence',
             onPressed: _isRefreshing ? null : _refreshIntelligence,
           ),
           IconButton(
@@ -88,20 +90,33 @@ class _SubscriptionIntelligenceDashboardState
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
+        padding: EdgeInsets.fromLTRB(
+          tokens.spaceMd,
+          tokens.spaceMd,
+          tokens.spaceMd,
+          tokens.spaceXl + bottomSafe,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const PremiumOCRScanner(),
-            const SizedBox(height: 16),
+            SizedBox(height: tokens.spaceMd),
             _buildLocalLlmCard(context, llm),
-            const SizedBox(height: 16),
-            _buildStatGrid(context, subscriptionsAsync, statsAsync, currencySymbol),
-            const SizedBox(height: 16),
-            _buildTrendChart(context, subscriptionsAsync),
-            const SizedBox(height: 16),
-            _buildSubscriptionList(context, subscriptionsAsync, currencySymbol),
-            const SizedBox(height: 80),
+            SizedBox(height: tokens.spaceMd),
+            _buildStatGrid(
+              context,
+              subscriptionsAsync,
+              statsAsync,
+              currencySymbol,
+            ),
+            SizedBox(height: tokens.spaceMd),
+            _buildTrendChart(context, subscriptionsAsync, currencySymbol),
+            SizedBox(height: tokens.spaceMd),
+            _buildSubscriptionList(
+              context,
+              subscriptionsAsync,
+              currencySymbol,
+            ),
           ],
         ),
       ),
@@ -110,67 +125,73 @@ class _SubscriptionIntelligenceDashboardState
 
   Widget _buildLocalLlmCard(BuildContext context, LLMExtractionService llm) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final isActive = llm.isInitialized;
     final isDownloading = llm.isDownloading;
     final isLoading = llm.isLoadingModel;
 
-    return ShadcnCard(
-      padding: const EdgeInsets.all(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () {
-          Navigator.push(
+    return SurfaceCard(
+      padding: EdgeInsets.all(tokens.spaceMd),
+      onTap: () {
+        Navigator.push(
+          context,
+          AdaptiveScaffold.pageRoute(
             context,
-            MaterialPageRoute(
-              builder: (_) => const LocalLlmSettingsScreen(),
-            ),
-          );
-        },
-        child: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: isActive
-                  ? Colors.green.withValues(alpha: 0.15)
+            builder: (_) => const LocalLlmSettingsScreen(),
+          ),
+        );
+      },
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: isActive
+                  ? fin.positiveContainer
                   : theme.colorScheme.primaryContainer,
-              child: Icon(
-                isActive ? Icons.memory : Icons.psychology_outlined,
-                color: isActive ? Colors.green : theme.colorScheme.primary,
-              ),
+              borderRadius: BorderRadius.circular(tokens.radiusControl),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isActive
-                        ? 'Local LLM: ${llm.activeModelName}'
-                        : isDownloading
-                            ? 'Downloading ${llm.downloadingModelName ?? 'model'}...'
-                            : isLoading
-                                ? 'Loading on-device LLM...'
-                                : 'On-Device Local LLM',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isActive
-                        ? 'Running locally via llama.cpp • ML Kit OCR active'
-                        : isDownloading
-                            ? '${(llm.downloadProgress * 100).toStringAsFixed(0)}% downloaded'
-                            : 'Tap to download or load a local GGUF model (ML Kit OCR is active)',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
+            child: Icon(
+              isActive ? Icons.memory : Icons.psychology_outlined,
+              color: isActive ? fin.positive : theme.colorScheme.primary,
             ),
-            const Icon(Icons.chevron_right),
-          ],
-        ),
+          ),
+          SizedBox(width: tokens.spaceMd),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isActive
+                      ? 'Local LLM: ${llm.activeModelName}'
+                      : isDownloading
+                          ? 'Downloading ${llm.downloadingModelName ?? 'model'}...'
+                          : isLoading
+                              ? 'Loading on-device LLM...'
+                              : 'On-Device Local LLM',
+                  style: theme.textTheme.titleSmall,
+                ),
+                SizedBox(height: tokens.spaceXs),
+                Text(
+                  isActive
+                      ? 'Running locally via llama.cpp • ML Kit OCR active'
+                      : isDownloading
+                          ? '${(llm.downloadProgress * 100).toStringAsFixed(0)}% downloaded'
+                          : 'Tap to download or load a local GGUF model (ML Kit OCR is active)',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Icon(
+            Icons.chevron_right,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ],
       ),
     );
   }
@@ -181,9 +202,13 @@ class _SubscriptionIntelligenceDashboardState
     AsyncValue<Map<String, dynamic>> statsAsync,
     String currencySymbol,
   ) {
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final l10n = AppLocalizations.of(context)!;
     final monthlyTotal =
-        (statsAsync.valueOrNull?['totalMonthlySpend'] as num?)?.toDouble() ?? 0.0;
+        (statsAsync.valueOrNull?['totalMonthlySpend'] as num?)?.toDouble() ??
+            0.0;
     final subs = subscriptionsAsync.valueOrNull ?? [];
     final zombieCount = subs.where((s) {
       if (s.isZombie) return true;
@@ -192,43 +217,49 @@ class _SubscriptionIntelligenceDashboardState
               .isBefore(DateTime.now().subtract(const Duration(days: 90)));
     }).length;
 
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: 1.25,
+    return Row(
       children: [
-        ShadcnCard(
-          title: l10n.monthlyBurn,
-          subtitle: l10n.totalSubscriptions,
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              '$currencySymbol${monthlyTotal.toStringAsFixed(2)}',
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                letterSpacing: -1,
+        Expanded(
+          child: SurfaceCard(
+            title: l10n.monthlyBurn,
+            subtitle: l10n.totalSubscriptions,
+            padding: EdgeInsets.fromLTRB(
+              tokens.spaceMd,
+              tokens.spaceSm,
+              tokens.spaceMd,
+              tokens.spaceMd,
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '$currencySymbol${monthlyTotal.toStringAsFixed(2)}',
+                style: AppTheme.tabularStyle(theme.textTheme.headlineSmall)
+                    .copyWith(fontWeight: FontWeight.w700),
               ),
             ),
           ),
         ),
-        ShadcnCard(
-          title: l10n.zombieSubs,
-          subtitle: l10n.potentialSavings,
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
-          trailing: Icon(Icons.warning_amber_rounded,
-              color: Theme.of(context).colorScheme.error, size: 20),
-          child: Text(
-            '$zombieCount',
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              letterSpacing: -1,
+        SizedBox(width: tokens.spaceSm),
+        Expanded(
+          child: SurfaceCard(
+            title: l10n.zombieSubs,
+            subtitle: l10n.potentialSavings,
+            padding: EdgeInsets.fromLTRB(
+              tokens.spaceMd,
+              tokens.spaceSm,
+              tokens.spaceMd,
+              tokens.spaceMd,
+            ),
+            trailing: Icon(
+              Icons.warning_amber_rounded,
+              color: zombieCount > 0 ? fin.warning : theme.colorScheme.outline,
+              size: 20,
+            ),
+            child: Text(
+              '$zombieCount',
+              style: AppTheme.tabularStyle(theme.textTheme.headlineSmall)
+                  .copyWith(fontWeight: FontWeight.w700),
             ),
           ),
         ),
@@ -239,13 +270,14 @@ class _SubscriptionIntelligenceDashboardState
   Widget _buildTrendChart(
     BuildContext context,
     AsyncValue<List<SubscriptionModel>> subscriptionsAsync,
+    String currencySymbol,
   ) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     final subs = subscriptionsAsync.valueOrNull ?? [];
 
     if (subs.isEmpty) {
-      return ShadcnCard(
+      return SurfaceCard(
         title: l10n.costTrend,
         subtitle: l10n.dailySubscriptionExpense,
         child: SizedBox(
@@ -269,23 +301,57 @@ class _SubscriptionIntelligenceDashboardState
     if (spots.length == 1) {
       spots.add(FlSpot(1, spots.first.y));
     }
+    final maxY = spots.fold<double>(0, (m, s) => s.y > m ? s.y : m);
+    final safeMaxY = maxY > 0 ? maxY * 1.2 : 10.0;
 
-    return ShadcnCard(
+    return SurfaceCard(
       title: l10n.costTrend,
       subtitle: l10n.dailySubscriptionExpense,
       child: SizedBox(
         height: 180,
         child: LineChart(
           LineChartData(
-            gridData: const FlGridData(show: false),
-            titlesData: const FlTitlesData(show: false),
+            minY: 0,
+            maxY: safeMaxY,
+            gridData: FlGridData(
+              show: true,
+              drawVerticalLine: false,
+              horizontalInterval: safeMaxY / 3,
+              getDrawingHorizontalLine: (_) => FlLine(
+                color: theme.colorScheme.outlineVariant,
+                strokeWidth: 0.7,
+              ),
+            ),
+            titlesData: FlTitlesData(
+              topTitles:
+                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+              rightTitles:
+                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+              bottomTitles:
+                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+              leftTitles: AxisTitles(
+                sideTitles: SideTitles(
+                  showTitles: true,
+                  reservedSize: 44,
+                  interval: safeMaxY / 3,
+                  getTitlesWidget: (value, meta) => Text(
+                    '$currencySymbol${value.toInt()}',
+                    style: AppTheme.tabularStyle(
+                      theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
             borderData: FlBorderData(show: false),
             lineBarsData: [
               LineChartBarData(
                 spots: spots,
                 isCurved: true,
                 color: theme.colorScheme.primary,
-                barWidth: 4,
+                barWidth: 3,
                 isStrokeCapRound: true,
                 dotData: const FlDotData(show: true),
                 belowBarData: BarAreaData(
@@ -307,59 +373,71 @@ class _SubscriptionIntelligenceDashboardState
   ) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
     final subs = subscriptionsAsync.valueOrNull ?? [];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
           child: Text(
             l10n.activeSubscriptions,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
+            style: theme.textTheme.titleMedium,
           ),
         ),
         if (subs.isEmpty)
-          ShadcnCard(
+          SurfaceCard(
             child: Center(
               child: Padding(
-                padding: const EdgeInsets.all(20.0),
+                padding: EdgeInsets.all(tokens.spaceLg),
                 child: Text(l10n.noSubscriptionsDetected),
               ),
             ),
           )
         else
-          ...subs.map((sub) => Padding(
-                padding: const EdgeInsets.only(bottom: 8.0),
-                child: ShadcnCard(
-                  padding: const EdgeInsets.all(12),
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: CircleAvatar(
-                      backgroundColor:
-                          theme.colorScheme.surfaceContainerHighest,
-                      child: Text(sub.serviceName.isNotEmpty
+          ...subs.map(
+            (sub) => Padding(
+              padding: EdgeInsets.only(bottom: tokens.spaceSm),
+              child: SurfaceCard(
+                padding: EdgeInsets.symmetric(
+                  horizontal: tokens.spaceMd,
+                  vertical: tokens.spaceSm,
+                ),
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest,
+                      borderRadius:
+                          BorderRadius.circular(tokens.radiusControl),
+                    ),
+                    child: Text(
+                      sub.serviceName.isNotEmpty
                           ? sub.serviceName.substring(0, 1).toUpperCase()
-                          : '?'),
-                    ),
-                    title: Text(
-                      sub.serviceName,
-                      style: theme.textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      '${l10n.nextRenewal}: ${DateFormat.MMMd().format(sub.nextRenewalDate)}',
-                    ),
-                    trailing: Text(
-                      '$currencySymbol${sub.amount.toStringAsFixed(2)}',
-                      style: theme.textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.bold),
+                          : '?',
+                      style: theme.textTheme.titleMedium,
                     ),
                   ),
+                  title: Text(
+                    sub.serviceName,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  subtitle: Text(
+                    '${l10n.nextRenewal}: ${DateFormat.MMMd().format(sub.nextRenewalDate)}',
+                  ),
+                  trailing: Text(
+                    '$currencySymbol${sub.amount.toStringAsFixed(2)}',
+                    style: AppTheme.tabularStyle(theme.textTheme.titleSmall)
+                        .copyWith(fontWeight: FontWeight.w700),
+                  ),
                 ),
-              )),
+              ),
+            ),
+          ),
       ],
     );
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+/// Key-value detail row supporting Dynamic Type / 200% font scale without overflow.
 class DetailsRow extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -21,43 +22,57 @@ class DetailsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final textScale = MediaQuery.textScaleFactorOf(context);
-    final maxLines = textScale > 1.2 ? 2 : 1;
+    final scaled = MediaQuery.textScalerOf(context).scale(15) / 15.0;
+    final stackVertically = scaled >= 1.35;
+
+    final labelWidget = Text(
+      label,
+      style: labelStyle ??
+          theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+    );
+
+    final valueWidget = Text(
+      value,
+      style: valueStyle ??
+          theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+      textAlign: stackVertically ? TextAlign.start : TextAlign.right,
+      softWrap: true,
+    );
 
     return Padding(
       padding: padding,
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            icon,
-            size: 20,
-            color: theme.colorScheme.onSurfaceVariant,
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(
+              icon,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              label,
-              style: labelStyle ??
-                  theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-              maxLines: maxLines,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          Flexible(
-            child: Text(
-              value,
-              style: valueStyle ??
-                  theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-              maxLines: maxLines,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
-              softWrap: true,
-            ),
-          ),
+          if (stackVertically)
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  labelWidget,
+                  const SizedBox(height: 2),
+                  valueWidget,
+                ],
+              ),
+            )
+          else ...[
+            Expanded(child: labelWidget),
+            const SizedBox(width: 12),
+            Flexible(child: valueWidget),
+          ],
         ],
       ),
     );

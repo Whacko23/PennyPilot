@@ -6,6 +6,7 @@
         android:label="pennypilot"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon"
+        android:enableOnBackInvokedCallback="true"
         android:extractNativeLibs="false">
         <activity
             android:name=".MainActivity"

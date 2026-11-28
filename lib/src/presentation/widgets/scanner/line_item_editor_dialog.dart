@@ -3,6 +3,7 @@ import 'package:isar/isar.dart';
 import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/services/barcode_product_service.dart';
 import 'package:pennypilot/src/services/barcode_scan_helper.dart';
 
@@ -33,7 +34,7 @@ Future<LineItemEditorResult?> showLineItemEditorDialog({
   String currencySymbol = '\$',
   bool allowDelete = true,
 }) {
-  return showDialog<LineItemEditorResult>(
+  return AdaptiveDialog.show<LineItemEditorResult>(
     context: context,
     builder: (_) => _LineItemEditorDialog(
       barcodeService: barcodeService,

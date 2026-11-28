@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 
 class BalanceHeader extends ConsumerWidget {
   const BalanceHeader({super.key});
@@ -9,60 +11,60 @@ class BalanceHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final transactionsAsync = ref.watch(recentTransactionsProvider);
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final currencyFormat = NumberFormat.currency(symbol: 'S/.');
 
-    return Card(
-      elevation: 0,
-      color: Theme.of(context).colorScheme.primaryContainer.withAlpha(128),
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'MONTHLY SPEND',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onPrimaryContainer
-                            .withAlpha(178),
-                        letterSpacing: 1.2,
-                      ),
+    return SurfaceCard(
+      backgroundColor:
+          theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
+      borderColor: theme.colorScheme.primary.withValues(alpha: 0.2),
+      padding: EdgeInsets.all(tokens.spaceLg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Monthly Spend',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onPrimaryContainer,
                 ),
-                Icon(Icons.trending_up,
-                    color: Theme.of(context).colorScheme.primary),
-              ],
-            ),
-            const SizedBox(height: 8),
-            transactionsAsync.when(
-              data: (transactions) {
-                final total =
-                    transactions.fold<double>(0, (sum, t) => sum + t.amount);
-                return Text(
-                  currencyFormat.format(total),
-                  style: Theme.of(context).textTheme.displayMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.onPrimaryContainer,
-                      ),
-                );
-              },
-              loading: () => const CircularProgressIndicator(),
-              error: (e, s) => const Text('---'),
-            ),
-            const SizedBox(height: 16),
-            const Row(
-              children: [
-                Icon(Icons.check_circle, size: 16, color: Colors.green),
-                SizedBox(width: 4),
-                Text('All data local & encrypted',
-                    style: TextStyle(fontSize: 12)),
-              ],
-            ),
-          ],
-        ),
+              ),
+              Icon(Icons.trending_up, color: theme.colorScheme.primary),
+            ],
+          ),
+          SizedBox(height: tokens.spaceSm),
+          transactionsAsync.when(
+            data: (transactions) {
+              final total =
+                  transactions.fold<double>(0, (sum, t) => sum + t.amount);
+              return Text(
+                currencyFormat.format(total),
+                style: AppTheme.tabularStyle(theme.textTheme.headlineLarge)
+                    .copyWith(
+                  color: theme.colorScheme.onPrimaryContainer,
+                  fontWeight: FontWeight.w700,
+                ),
+              );
+            },
+            loading: () => const CircularProgressIndicator.adaptive(),
+            error: (e, s) => const Text('---'),
+          ),
+          SizedBox(height: tokens.spaceMd),
+          Row(
+            children: [
+              Icon(Icons.check_circle, size: 16, color: fin.positive),
+              SizedBox(width: tokens.spaceXs),
+              Text(
+                'All data local & encrypted',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

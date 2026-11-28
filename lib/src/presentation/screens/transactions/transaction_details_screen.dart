@@ -1,22 +1,24 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:pennypilot/src/data/models/transaction_model.dart';
-import 'package:pennypilot/src/presentation/widgets/confidence_badge.dart';
-import 'package:pennypilot/src/presentation/widgets/amount_display.dart';
-import 'package:pennypilot/src/presentation/widgets/details_row.dart';
-import 'package:pennypilot/src/presentation/widgets/manual_edit_badge.dart';
-import 'package:pennypilot/src/presentation/widgets/scanner/line_item_editor_dialog.dart';
-import 'package:pennypilot/src/presentation/screens/transactions/edit_transaction_screen.dart';
-import 'package:pennypilot/src/presentation/screens/transactions/split_transaction_sheet.dart';
-import 'package:intl/intl.dart';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
+import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/budget_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/providers/transaction_provider.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/edit_transaction_screen.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/split_transaction_sheet.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
+import 'package:pennypilot/src/presentation/widgets/amount_display.dart';
+import 'package:pennypilot/src/presentation/widgets/confidence_badge.dart';
+import 'package:pennypilot/src/presentation/widgets/details_row.dart';
+import 'package:pennypilot/src/presentation/widgets/manual_edit_badge.dart';
+import 'package:pennypilot/src/presentation/widgets/scanner/line_item_editor_dialog.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 import 'package:pennypilot/src/services/barcode_product_service.dart';
 import 'package:pennypilot/src/services/transaction_reconciliation_service.dart';
 
@@ -31,18 +33,22 @@ class TransactionDetailsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
     final dateFormat = DateFormat('EEEE, MMMM d, y');
     final timeFormat = DateFormat('h:mm a');
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Transaction Details'),
+    return AdaptiveScaffold(
+      appBar: AdaptiveAppBar(
+        title: 'Transaction Details',
         actions: [
           IconButton(
-            icon: const Icon(Icons.edit),
+            icon: const Icon(Icons.edit_outlined),
             onPressed: () async {
               final result = await Navigator.of(context).push<bool>(
-                MaterialPageRoute(
+                AdaptiveScaffold.pageRoute(
+                  context,
                   builder: (context) => EditTransactionScreen(
                     transaction: transaction,
                   ),
@@ -59,170 +65,171 @@ class TransactionDetailsScreen extends ConsumerWidget {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+        padding: EdgeInsets.fromLTRB(
+          tokens.spaceMd,
+          tokens.spaceMd,
+          tokens.spaceMd,
+          tokens.spaceXl + bottomSafe,
+        ),
         children: [
           // Merchant Section
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
+          SurfaceCard(
+            padding: EdgeInsets.all(tokens.spaceLg),
+            child: Column(
+              children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(tokens.radiusCard),
+                  ),
+                  child: Icon(
+                    Icons.receipt_long,
+                    size: 36,
+                    color: theme.colorScheme.onPrimaryContainer,
+                  ),
+                ),
+                SizedBox(height: tokens.spaceMd),
+                Text(
+                  transaction.merchantName,
+                  style: theme.textTheme.headlineSmall,
+                  textAlign: TextAlign.center,
+                ),
+                if (transaction.isManuallyEdited) ...[
+                  SizedBox(height: tokens.spaceSm),
+                  const ManualEditBadge(compact: false),
+                ],
+                if (transaction.rawMerchantName != null &&
+                    transaction.rawMerchantName !=
+                        transaction.merchantName) ...[
+                  SizedBox(height: tokens.spaceSm),
                   Container(
-                    width: 80,
-                    height: 80,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(20),
+                      color: theme.colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(tokens.radiusSm),
                     ),
-                    child: Icon(
-                      Icons.receipt_long,
-                      size: 40,
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    transaction.merchantName,
-                    style: theme.textTheme.headlineSmall,
-                    textAlign: TextAlign.center,
-                  ),
-                  if (transaction.isManuallyEdited) ...[
-                    const SizedBox(height: 8),
-                    const ManualEditBadge(compact: false),
-                  ],
-                  if (transaction.rawMerchantName != null &&
-                      transaction.rawMerchantName !=
-                          transaction.merchantName) ...[
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.auto_fix_high,
-                            size: 14,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              'Original: ${transaction.rawMerchantName}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.auto_fix_high,
+                          size: 14,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Original: ${transaction.rawMerchantName}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  AmountDisplay(
-                    amount: transaction.amount,
-                    currency: transaction.currency,
-                    style: theme.textTheme.displaySmall?.copyWith(
-                      fontWeight: FontWeight.bold,
+                        ),
+                      ],
                     ),
                   ),
                 ],
-              ),
+                SizedBox(height: tokens.spaceMd),
+                AmountDisplay(
+                  amount: transaction.amount,
+                  currency: transaction.currency,
+                  style: AppTheme.tabularStyle(theme.textTheme.displaySmall)
+                      .copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
             ),
           ),
 
-          const SizedBox(height: 16),
+          SizedBox(height: tokens.spaceMd),
 
           // Details Section
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Details',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 16),
+          SurfaceCard(
+            title: 'Details',
+            padding: EdgeInsets.fromLTRB(
+              tokens.spaceMd,
+              tokens.spaceSm,
+              tokens.spaceMd,
+              tokens.spaceMd,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DetailsRow(
+                  icon: Icons.calendar_today,
+                  label: 'Date',
+                  value: dateFormat.format(transaction.date),
+                ),
+                DetailsRow(
+                  icon: Icons.access_time,
+                  label: 'Time',
+                  value: timeFormat.format(transaction.date),
+                ),
+                DetailsRow(
+                  icon: transaction.kind == TransactionKind.income
+                      ? Icons.arrow_downward
+                      : transaction.kind == TransactionKind.transfer
+                          ? Icons.swap_horiz
+                          : Icons.arrow_upward,
+                  label: 'Type',
+                  value: transaction.kind.name[0].toUpperCase() +
+                      transaction.kind.name.substring(1),
+                ),
+                if (transaction.accountId != null)
                   DetailsRow(
-                    icon: Icons.calendar_today,
-                    label: 'Date',
-                    value: dateFormat.format(transaction.date),
+                    icon: Icons.account_balance_wallet_outlined,
+                    label: transaction.kind == TransactionKind.transfer
+                        ? 'From Account'
+                        : 'Account',
+                    value: ref
+                            .watch(accountsDebtServiceProvider)
+                            .findById(transaction.accountId!)
+                            ?.displayLabel ??
+                        transaction.accountId!,
                   ),
+                if (transaction.kind == TransactionKind.transfer &&
+                    transaction.toAccountId != null)
                   DetailsRow(
-                    icon: Icons.access_time,
-                    label: 'Time',
-                    value: timeFormat.format(transaction.date),
+                    icon: Icons.credit_card_outlined,
+                    label: 'To Account',
+                    value: ref
+                            .watch(accountsDebtServiceProvider)
+                            .findById(transaction.toAccountId!)
+                            ?.displayLabel ??
+                        transaction.toAccountId!,
                   ),
+                if (transaction.isRecurring)
+                  const DetailsRow(
+                    icon: Icons.repeat,
+                    label: 'Recurring',
+                    value: 'Yes',
+                  ),
+                if (transaction.category != null)
                   DetailsRow(
-                    icon: transaction.kind == TransactionKind.income
-                        ? Icons.arrow_downward
-                        : transaction.kind == TransactionKind.transfer
-                            ? Icons.swap_horiz
-                            : Icons.arrow_upward,
-                    label: 'Type',
-                    value: transaction.kind.name[0].toUpperCase() +
-                        transaction.kind.name.substring(1),
+                    icon: Icons.category,
+                    label: 'Category',
+                    value: transaction.category!,
                   ),
-                  if (transaction.accountId != null)
-                    DetailsRow(
-                      icon: Icons.account_balance_wallet_outlined,
-                      label: transaction.kind == TransactionKind.transfer
-                          ? 'From Account'
-                          : 'Account',
-                      value: ref
-                              .watch(accountsDebtServiceProvider)
-                              .findById(transaction.accountId!)
-                              ?.displayLabel ??
-                          transaction.accountId!,
-                    ),
-                  if (transaction.kind == TransactionKind.transfer &&
-                      transaction.toAccountId != null)
-                    DetailsRow(
-                      icon: Icons.credit_card_outlined,
-                      label: 'To Account',
-                      value: ref
-                              .watch(accountsDebtServiceProvider)
-                              .findById(transaction.toAccountId!)
-                              ?.displayLabel ??
-                          transaction.toAccountId!,
-                    ),
-                  if (transaction.isRecurring)
-                    DetailsRow(
-                      icon: Icons.repeat,
-                      label: 'Recurring',
-                      value: 'Yes',
-                    ),
-                  if (transaction.category != null)
-                    DetailsRow(
-                      icon: Icons.category,
-                      label: 'Category',
-                      value: transaction.category!,
-                    ),
-                  DetailsRow(
-                    icon: Icons.attach_money,
-                    label: 'Currency',
-                    value: transaction.currency,
-                  ),
-                ],
-              ),
+                DetailsRow(
+                  icon: Icons.attach_money,
+                  label: 'Currency',
+                  value: transaction.currency,
+                ),
+              ],
             ),
           ),
 
-          const SizedBox(height: 16),
+          SizedBox(height: tokens.spaceMd),
 
           if (transaction.id > 0) ...[
             _ReconciliationStatusCard(transaction: transaction),
-            const SizedBox(height: 16),
+            SizedBox(height: tokens.spaceMd),
           ],
 
           // Breakdown Section (if available)
@@ -232,209 +239,200 @@ class TransactionDetailsScreen extends ConsumerWidget {
                 transactionId: transaction.id,
                 currency: transaction.currency,
               ),
-            if (transaction.id > 0) const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Breakdown',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 16),
-                    if (transaction.subtotalAmount != null)
-                      _buildBreakdownRow(
-                        context,
-                        'Subtotal',
-                        transaction.subtotalAmount!,
-                        transaction.currency,
-                      ),
-                    if (transaction.taxAmount != null)
-                      _buildBreakdownRow(
-                        context,
-                        'Tax',
-                        transaction.taxAmount!,
-                        transaction.currency,
-                      ),
-                    if (transaction.discountAmount != null)
-                      _buildBreakdownRow(
-                        context,
-                        'Discount',
-                        -transaction.discountAmount!,
-                        transaction.currency,
-                        isDiscount: true,
-                      ),
-                    if (transaction.tipAmount != null)
-                      _buildBreakdownRow(
-                        context,
-                        'Tip',
-                        transaction.tipAmount!,
-                        transaction.currency,
-                      ),
-                    const Divider(height: 24),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Total',
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        AmountDisplay(
-                          amount: transaction.amount,
-                          currency: transaction.currency,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+            if (transaction.id > 0) SizedBox(height: tokens.spaceMd),
+            SurfaceCard(
+              title: 'Breakdown',
+              padding: EdgeInsets.fromLTRB(
+                tokens.spaceMd,
+                tokens.spaceSm,
+                tokens.spaceMd,
+                tokens.spaceMd,
               ),
-            ),
-            const SizedBox(height: 16),
-          ],
-
-          // Extraction Info Section
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Extraction Information',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 16),
+                  if (transaction.subtotalAmount != null)
+                    _buildBreakdownRow(
+                      context,
+                      'Subtotal',
+                      transaction.subtotalAmount!,
+                      transaction.currency,
+                    ),
+                  if (transaction.taxAmount != null)
+                    _buildBreakdownRow(
+                      context,
+                      'Tax',
+                      transaction.taxAmount!,
+                      transaction.currency,
+                    ),
+                  if (transaction.discountAmount != null)
+                    _buildBreakdownRow(
+                      context,
+                      'Discount',
+                      -transaction.discountAmount!,
+                      transaction.currency,
+                      isDiscount: true,
+                    ),
+                  if (transaction.tipAmount != null)
+                    _buildBreakdownRow(
+                      context,
+                      'Tip',
+                      transaction.tipAmount!,
+                      transaction.currency,
+                    ),
+                  const Divider(height: 24),
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Expanded(
-                        child: Text(
-                          'Confidence',
-                          style: theme.textTheme.bodyMedium,
-                        ),
+                      Text(
+                        'Total',
+                        style: theme.textTheme.titleMedium,
                       ),
-                      ConfidenceBadge(
-                        level: transaction.extractionConfidence.name,
-                        compact: false,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Has Line Items',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ),
-                      Icon(
-                        transaction.hasLineItems
-                            ? Icons.check_circle
-                            : Icons.cancel,
-                        color: transaction.hasLineItems
-                            ? Colors.green
-                            : theme.colorScheme.outline,
-                        size: 20,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'User Verified',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ),
-                      Icon(
-                        transaction.userVerified
-                            ? Icons.verified
-                            : Icons.pending,
-                        color: transaction.userVerified
-                            ? Colors.blue
-                            : theme.colorScheme.outline,
-                        size: 20,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Source',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            transaction.origin ==
-                                    TransactionOrigin.emailDetected
-                                ? Icons.email
-                                : transaction.origin == TransactionOrigin.manual
-                                    ? Icons.edit
-                                    : Icons.file_upload,
-                            size: 16,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            transaction.origin ==
-                                    TransactionOrigin.emailDetected
-                                ? 'Email'
-                                : transaction.origin == TransactionOrigin.manual
-                                    ? 'Manual Entry'
-                                    : 'Imported',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ],
+                      AmountDisplay(
+                        amount: transaction.amount,
+                        currency: transaction.currency,
+                        style: AppTheme.tabularStyle(theme.textTheme.titleLarge)
+                            .copyWith(fontWeight: FontWeight.bold),
                       ),
                     ],
                   ),
                 ],
               ),
             ),
-          ),
+            SizedBox(height: tokens.spaceMd),
+          ],
 
-          const SizedBox(height: 16),
-
-          // Notes Section
-          if (transaction.notes != null) ...[
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          // Extraction Info Section
+          SurfaceCard(
+            title: 'Extraction Information',
+            padding: EdgeInsets.fromLTRB(
+              tokens.spaceMd,
+              tokens.spaceSm,
+              tokens.spaceMd,
+              tokens.spaceMd,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      'Notes',
-                      style: theme.textTheme.titleMedium,
+                    Expanded(
+                      child: Text(
+                        'Confidence',
+                        style: theme.textTheme.bodyMedium,
+                      ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      transaction.notes!,
-                      style: theme.textTheme.bodyMedium,
+                    ConfidenceBadge(
+                      level: transaction.extractionConfidence.name,
+                      compact: false,
                     ),
                   ],
                 ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Has Line Items',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                    Icon(
+                      transaction.hasLineItems
+                          ? Icons.check_circle
+                          : Icons.cancel,
+                      color: transaction.hasLineItems
+                          ? fin.positive
+                          : theme.colorScheme.outline,
+                      size: 20,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'User Verified',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                    Icon(
+                      transaction.userVerified
+                          ? Icons.verified
+                          : Icons.pending,
+                      color: transaction.userVerified
+                          ? fin.transfer
+                          : theme.colorScheme.outline,
+                      size: 20,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Source',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          transaction.origin ==
+                                  TransactionOrigin.emailDetected
+                              ? Icons.email_outlined
+                              : transaction.origin == TransactionOrigin.manual
+                                  ? Icons.edit_outlined
+                                  : Icons.file_upload_outlined,
+                          size: 16,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          transaction.origin ==
+                                  TransactionOrigin.emailDetected
+                              ? 'Email'
+                              : transaction.origin == TransactionOrigin.manual
+                                  ? 'Manual Entry'
+                                  : 'Imported',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          SizedBox(height: tokens.spaceMd),
+
+          // Notes Section
+          if (transaction.notes != null) ...[
+            SurfaceCard(
+              title: 'Notes',
+              padding: EdgeInsets.fromLTRB(
+                tokens.spaceMd,
+                tokens.spaceSm,
+                tokens.spaceMd,
+                tokens.spaceMd,
+              ),
+              child: Text(
+                transaction.notes!,
+                style: theme.textTheme.bodyMedium,
               ),
             ),
-            const SizedBox(height: 16),
+            SizedBox(height: tokens.spaceMd),
           ],
 
           // Action Buttons
           Row(
             children: [
               Expanded(
-                child: OutlinedButton.icon(
+                child: AdaptiveButton(
                   onPressed: () async {
                     try {
                       final updated = transaction
@@ -459,18 +457,20 @@ class TransactionDetailsScreen extends ConsumerWidget {
                       }
                     }
                   },
-                  icon: Icon(transaction.userVerified
+                  icon: transaction.userVerified
                       ? Icons.verified_user
-                      : Icons.verified),
-                  label: Text(transaction.userVerified ? 'Unverify' : 'Verify'),
+                      : Icons.verified_outlined,
+                  label: transaction.userVerified ? 'Unverify' : 'Verify',
+                  variant: AdaptiveButtonVariant.outlined,
+                  expanded: true,
                 ),
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: tokens.spaceMd),
               Expanded(
-                child: FilledButton.icon(
+                child: AdaptiveButton(
                   onPressed: () async {
                     try {
-                      final newNote = await showDialog<String>(
+                      final newNote = await AdaptiveDialog.show<String>(
                         context: context,
                         builder: (_) => _TransactionNoteDialog(
                           initialNote: transaction.notes ?? '',
@@ -499,37 +499,34 @@ class TransactionDetailsScreen extends ConsumerWidget {
                       }
                     }
                   },
-                  icon: const Icon(Icons.note_add),
-                  label: const Text('Note'),
+                  icon: Icons.note_add_outlined,
+                  label: 'Note',
+                  expanded: true,
                 ),
               ),
             ],
           ),
 
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () {
-                showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  useSafeArea: true,
-                  builder: (context) => SplitTransactionSheet(
-                    transaction: transaction,
-                  ),
-                );
-              },
-              icon: const Icon(Icons.call_split),
-              label: const Text('Split Bill'),
-            ),
+          SizedBox(height: tokens.spaceMd),
+          AdaptiveButton(
+            onPressed: () {
+              AdaptiveSheet.show<void>(
+                context: context,
+                builder: (context) => SplitTransactionSheet(
+                  transaction: transaction,
+                ),
+              );
+            },
+            icon: Icons.call_split,
+            label: 'Split Bill',
+            variant: AdaptiveButtonVariant.outlined,
+            expanded: true,
           ),
           if (transaction.id > 0)
             _TransactionSplitsCard(
               transactionId: transaction.id,
               currency: transaction.currency,
             ),
-          const SizedBox(height: 32),
         ],
       ),
     );
@@ -619,30 +616,17 @@ class _ReconciliationStatusCardState
       }
 
       final pick = bankCandidates.first;
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Link With Bank Entry?'),
-          content: Text(
-            'Merge "${pick.transaction.merchantName}" '
+      final confirm = await AdaptiveDialog.confirm(
+        context,
+        title: 'Link With Bank Entry?',
+        message: 'Merge "${pick.transaction.merchantName}" '
             '(${DateFormat.yMMMd().format(pick.transaction.date)}, '
             '\$${pick.transaction.amount.toStringAsFixed(2)}) into this receipt '
             'and remove the duplicate bank row?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Merge & Link'),
-            ),
-          ],
-        ),
+        confirmLabel: 'Merge & Link',
       );
 
-      if (confirm != true || !mounted) return;
+      if (!confirm || !mounted) return;
 
       final pickLink = pick.existingLink;
       await recService.markBankStatementLinked(
@@ -693,118 +677,112 @@ class _ReconciliationStatusCardState
     }
 
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final fullyLinked = isBank && isReceipt;
     final imgPath = link?.receiptImagePath;
     final hasImage = imgPath != null && File(imgPath).existsSync();
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  fullyLinked ? Icons.verified_outlined : Icons.link,
-                  size: 20,
-                  color: fullyLinked
-                      ? Colors.green.shade700
-                      : theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    fullyLinked
-                        ? 'Reconciled: Receipt + Bank Statement'
-                        : isReceipt
-                            ? 'Itemized Receipt'
-                            : 'Bank Statement Entry',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: fullyLinked ? Colors.green.shade800 : null,
-                    ),
+    return SurfaceCard(
+      padding: EdgeInsets.all(tokens.spaceMd),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                fullyLinked ? Icons.verified_outlined : Icons.link,
+                size: 20,
+                color: fullyLinked ? fin.positive : theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  fullyLinked
+                      ? 'Reconciled: Receipt + Bank Statement'
+                      : isReceipt
+                          ? 'Itemized Receipt'
+                          : 'Bank Statement Entry',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: fullyLinked ? fin.positive : null,
                   ),
                 ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (isReceipt)
+                Chip(
+                  avatar: const Icon(Icons.receipt_long, size: 16),
+                  label: Text(
+                    link?.receiptDate != null
+                        ? 'Receipt ${DateFormat.MMMd().format(link!.receiptDate!)}'
+                        : 'Receipt Attached',
+                    style: theme.textTheme.labelSmall,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+              if (isBank)
+                Chip(
+                  avatar: const Icon(Icons.account_balance, size: 16),
+                  label: Text(
+                    link?.bankStatementSource ?? 'Bank Statement',
+                    style: theme.textTheme.labelSmall,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
+          ),
+          if (link?.bankRawDescriptor != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Bank descriptor: ${link!.bankRawDescriptor}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (isReceipt)
-                  Chip(
-                    avatar: const Icon(Icons.receipt_long, size: 16),
-                    label: Text(
-                      link?.receiptDate != null
-                          ? 'Receipt ${DateFormat.MMMd().format(link!.receiptDate!)}'
-                          : 'Receipt Attached',
-                      style: theme.textTheme.labelSmall,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                if (isBank)
-                  Chip(
-                    avatar: const Icon(Icons.account_balance, size: 16),
-                    label: Text(
-                      link?.bankStatementSource ?? 'Bank Statement',
-                      style: theme.textTheme.labelSmall,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                  ),
-              ],
-            ),
-            if (link?.bankRawDescriptor != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Bank descriptor: ${link!.bankRawDescriptor}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            if (hasImage) ...[
-              const SizedBox(height: 12),
-              InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () {
-                  showDialog<void>(
-                    context: context,
-                    builder: (ctx) => Dialog(
-                      child: InteractiveViewer(
-                        child: Image.file(File(imgPath)),
-                      ),
-                    ),
-                  );
-                },
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.file(
-                    File(imgPath),
-                    height: 120,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                  ),
-                ),
-              ),
-            ],
-            if (isReceipt && !isBank) ...[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: _isSearching ? null : _findAndLinkBankMatch,
-                icon: _isSearching
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.link, size: 18),
-                label: const Text('Find & Link Matching Bank Entry'),
-              ),
-            ],
           ],
-        ),
+          if (hasImage) ...[
+            const SizedBox(height: 12),
+            InkWell(
+              borderRadius: BorderRadius.circular(tokens.radiusControl),
+              onTap: () {
+                AdaptiveDialog.show<void>(
+                  context: context,
+                  builder: (ctx) => Dialog(
+                    child: InteractiveViewer(
+                      child: Image.file(File(imgPath)),
+                    ),
+                  ),
+                );
+              },
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(tokens.radiusControl),
+                child: Image.file(
+                  File(imgPath),
+                  height: 120,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+          ],
+          if (isReceipt && !isBank) ...[
+            const SizedBox(height: 8),
+            AdaptiveButton(
+              onPressed: _isSearching ? null : _findAndLinkBankMatch,
+              icon: Icons.link,
+              label: 'Find & Link Matching Bank Entry',
+              variant: AdaptiveButtonVariant.outlined,
+              isLoading: _isSearching,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -824,6 +802,8 @@ class _ReceiptItemsCard extends ConsumerWidget {
     final itemsAsync = ref.watch(lineItemsForTransactionProvider(transactionId));
     final barcodeService = ref.watch(barcodeProductServiceProvider);
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
 
     return itemsAsync.when(
       data: (items) {
@@ -831,110 +811,108 @@ class _ReceiptItemsCard extends ConsumerWidget {
             items.where((i) => i.type == LineItemType.item).toList();
         if (purchaseItems.isEmpty) return const SizedBox.shrink();
 
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Itemized Receipt (${purchaseItems.length})',
-                        style: theme.textTheme.titleMedium,
-                      ),
+        return SurfaceCard(
+          padding: EdgeInsets.all(tokens.spaceMd),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Itemized Receipt (${purchaseItems.length})',
+                      style: theme.textTheme.titleMedium,
                     ),
-                    TextButton.icon(
-                      onPressed: () => _addSavedItem(context, ref, items.length),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('Add'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                ...purchaseItems.map((item) {
-                  final meta = barcodeService.getLineItemMetadata(item.id);
-                  final needsId = meta?.needsIdentification == true ||
-                      (meta?.barcode != null &&
-                          meta?.resolvedBy == null &&
-                          BarcodeProductService.looksAbbreviatedOrBrandOnly(
-                              item.description));
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => _editOrIdentifySavedItem(
-                      context,
-                      ref,
-                      item,
-                      meta,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  item.description,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _addSavedItem(context, ref, items.length),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ...purchaseItems.map((item) {
+                final meta = barcodeService.getLineItemMetadata(item.id);
+                final needsId = meta?.needsIdentification == true ||
+                    (meta?.barcode != null &&
+                        meta?.resolvedBy == null &&
+                        BarcodeProductService.looksAbbreviatedOrBrandOnly(
+                            item.description));
+                return InkWell(
+                  borderRadius: BorderRadius.circular(tokens.radiusSm),
+                  onTap: () => _editOrIdentifySavedItem(
+                    context,
+                    ref,
+                    item,
+                    meta,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.description,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w500,
                                 ),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 2,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    if (meta?.barcode != null)
-                                      Text(
-                                        'UPC ${meta!.barcode}',
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                          color: theme
-                                              .colorScheme.onSurfaceVariant,
-                                        ),
+                              ),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 2,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (meta?.barcode != null)
+                                    Text(
+                                      'UPC ${meta!.barcode}',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
                                       ),
-                                    if (needsId)
-                                      Text(
-                                        'Identify Barcode',
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                          color: Colors.orange.shade800,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      )
-                                    else
-                                      Text(
-                                        'Tap to edit or scan UPC',
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                          color: theme
-                                              .colorScheme.onSurfaceVariant,
-                                        ),
+                                    ),
+                                  if (needsId)
+                                    Text(
+                                      'Identify Barcode',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                        color: fin.warning,
+                                        fontWeight: FontWeight.w600,
                                       ),
-                                  ],
-                                ),
-                              ],
-                            ),
+                                    )
+                                  else
+                                    Text(
+                                      'Tap to edit or scan UPC',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          AmountDisplay(
-                            amount: item.amount,
-                            currency: currency,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
+                        ),
+                        const SizedBox(width: 8),
+                        AmountDisplay(
+                          amount: item.amount,
+                          currency: currency,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  );
-                }),
-              ],
-            ),
+                  ),
+                );
+              }),
+            ],
           ),
         );
       },
@@ -1086,9 +1064,9 @@ class _TransactionSplitsCard extends ConsumerWidget {
             .toList();
         if (mine.isEmpty) return const SizedBox.shrink();
 
-        return Card(
-          margin: const EdgeInsets.only(top: 12),
-          child: Padding(
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: SurfaceCard(
             padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1102,7 +1080,7 @@ class _TransactionSplitsCard extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 ...mine.map(
-                  (entry) => CheckboxListTile(
+                  (entry) => CheckboxListTile.adaptive(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     value: entry.split.isReimbursed,

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 import 'package:pennypilot/src/services/accounts_debt_service.dart';
 
@@ -32,10 +34,8 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
 
   Future<void> _openAccountSheet({FinancialAccount? existing}) async {
     final service = ref.read(accountsDebtServiceProvider);
-    final saved = await showModalBottomSheet<bool>(
+    final saved = await AdaptiveSheet.show<bool>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (_) => _AccountEditorSheet(
         service: service,
         existing: existing,
@@ -55,10 +55,8 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
 
   Future<void> _openIncomeGainSheet({IncomeOrGainEntry? existing}) async {
     final service = ref.read(accountsDebtServiceProvider);
-    final saved = await showModalBottomSheet<bool>(
+    final saved = await AdaptiveSheet.show<bool>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (_) => _IncomeGainEditorSheet(
         service: service,
         existing: existing,
@@ -79,7 +77,7 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
   Future<void> _editMonthlyExpenses(AccountsDebtService service) async {
     final symbol =
         CurrencyInfo.getSymbol(ref.read(appStateProvider).currencyCode);
-    final updated = await showDialog<double>(
+    final updated = await AdaptiveDialog.show<double>(
       context: context,
       builder: (_) => _MonthlyExpensesDialog(
         initialExpenses: service.monthlyLivingExpenses,
@@ -93,7 +91,7 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
   Future<void> _quickUpdateBalance(FinancialAccount account) async {
     final symbol =
         CurrencyInfo.getSymbol(ref.read(appStateProvider).currencyCode);
-    final result = await showDialog<({double balance, double apr})>(
+    final result = await AdaptiveDialog.show<({double balance, double apr})>(
       context: context,
       builder: (_) => _QuickBalanceDialog(
         account: account,
@@ -112,10 +110,8 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
     final service = ref.read(accountsDebtServiceProvider);
     final symbol =
         CurrencyInfo.getSymbol(ref.read(appStateProvider).currencyCode);
-    await showModalBottomSheet<bool>(
+    await AdaptiveSheet.show<bool>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (_) => _SavingsGoalEditorSheet(
         service: service,
         existing: existing,
@@ -127,7 +123,7 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
   Future<void> _contributeToGoal(SavingsGoal goal) async {
     final symbol =
         CurrencyInfo.getSymbol(ref.read(appStateProvider).currencyCode);
-    final delta = await showDialog<double>(
+    final delta = await AdaptiveDialog.show<double>(
       context: context,
       builder: (_) => _GoalContributeDialog(
         goal: goal,
@@ -141,6 +137,9 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final isApple = AppTheme.isCupertinoPlatform(context);
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
     final service = ref.watch(accountsDebtServiceProvider);
     final owners = service.getOwners();
     if (_selectedOwner != null &&
@@ -166,9 +165,9 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
     );
     final summary = rec.summary;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Accounts, Family & Debt'),
+    return AdaptiveScaffold(
+      appBar: AdaptiveAppBar(
+        title: 'Accounts, Family & Debt',
         actions: [
           IconButton(
             icon: const Icon(Icons.trending_up),
@@ -188,7 +187,12 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
               owners.isEmpty
           ? _buildEmptyState(theme)
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+              padding: EdgeInsets.fromLTRB(
+                tokens.spaceMd,
+                tokens.spaceMd,
+                tokens.spaceMd,
+                (isApple ? tokens.spaceLg : 96) + bottomSafe,
+              ),
               children: [
                 if (owners.isNotEmpty) _buildOwnerFilterRow(owners),
                 const SizedBox(height: 12),
@@ -234,7 +238,7 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                 ),
               ],
             ),
-      floatingActionButton: FloatingActionButton.extended(
+      androidFloatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openAccountSheet(),
         icon: const Icon(Icons.add),
         label: const Text('Add Account / Debt'),
@@ -359,6 +363,8 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
             )
           else
             ...goals.map((goal) {
+              final tokens = AppTokens.of(context);
+              final fin = FinancialColors.of(context);
               final progress = (goal.progressPercent / 100.0).clamp(0.0, 1.0);
               final monthsLeft = goal.estimatedMonthsRemaining;
               return Container(
@@ -366,10 +372,8 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: theme.colorScheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: theme.colorScheme.outlineVariant.withAlpha(64),
-                  ),
+                  borderRadius: BorderRadius.circular(tokens.radiusCard),
+                  border: Border.all(color: fin.hairlineBorder),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -385,9 +389,11 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                         ),
                         Text(
                           '${goal.progressPercent.toStringAsFixed(0)}%',
-                          style: theme.textTheme.labelLarge?.copyWith(
+                          style: AppTheme.tabularStyle(
+                            theme.textTheme.labelLarge,
+                          ).copyWith(
                             color: goal.isCompleted
-                                ? Colors.green.shade700
+                                ? fin.positive
                                 : theme.colorScheme.primary,
                             fontWeight: FontWeight.bold,
                           ),
@@ -396,14 +402,14 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                     ),
                     const SizedBox(height: 6),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(tokens.radiusSm),
                       child: LinearProgressIndicator(
                         value: progress,
                         minHeight: 8,
                         backgroundColor:
                             theme.colorScheme.surfaceContainerHighest,
                         color: goal.isCompleted
-                            ? Colors.green.shade700
+                            ? fin.positive
                             : theme.colorScheme.primary,
                       ),
                     ),
@@ -470,7 +476,7 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                   radius: 10,
                   child: Text(
                     owner.isNotEmpty ? owner[0].toUpperCase() : '?',
-                    style: const TextStyle(fontSize: 11),
+                    style: Theme.of(context).textTheme.labelSmall,
                   ),
                 ),
                 label: Text(owner),
@@ -489,6 +495,7 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
     HouseholdAccountsSummary summary,
     NumberFormat money,
   ) {
+    final fin = FinancialColors.of(context);
     final netPositive = summary.netPosition >= 0;
     return GridView.count(
       crossAxisCount: 2,
@@ -507,9 +514,9 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
             alignment: Alignment.centerLeft,
             child: Text(
               money.format(summary.totalCash),
-              style: theme.textTheme.titleLarge?.copyWith(
+              style: AppTheme.tabularStyle(theme.textTheme.titleLarge).copyWith(
                 fontWeight: FontWeight.bold,
-                color: Colors.green.shade700,
+                color: fin.positive,
               ),
             ),
           ),
@@ -523,11 +530,9 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
             alignment: Alignment.centerLeft,
             child: Text(
               money.format(summary.totalDebt),
-              style: theme.textTheme.titleLarge?.copyWith(
+              style: AppTheme.tabularStyle(theme.textTheme.titleLarge).copyWith(
                 fontWeight: FontWeight.bold,
-                color: summary.totalDebt > 0
-                    ? theme.colorScheme.error
-                    : Colors.green.shade700,
+                color: summary.totalDebt > 0 ? fin.negative : fin.positive,
               ),
             ),
           ),
@@ -542,10 +547,10 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
             alignment: Alignment.centerLeft,
             child: Text(
               '${summary.weightedApr.toStringAsFixed(2)}%',
-              style: theme.textTheme.titleLarge?.copyWith(
+              style: AppTheme.tabularStyle(theme.textTheme.titleLarge).copyWith(
                 fontWeight: FontWeight.bold,
                 color: summary.weightedApr >= 15
-                    ? theme.colorScheme.error
+                    ? fin.negative
                     : theme.colorScheme.primary,
               ),
             ),
@@ -562,11 +567,9 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
             alignment: Alignment.centerLeft,
             child: Text(
               '${netPositive ? '' : '-'}${money.format(summary.netPosition.abs())}',
-              style: theme.textTheme.titleLarge?.copyWith(
+              style: AppTheme.tabularStyle(theme.textTheme.titleLarge).copyWith(
                 fontWeight: FontWeight.bold,
-                color: netPositive
-                    ? Colors.green.shade700
-                    : theme.colorScheme.error,
+                color: netPositive ? fin.positive : fin.negative,
               ),
             ),
           ),
@@ -582,6 +585,8 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
     NumberFormat money,
     NumberFormat moneyCompact,
   ) {
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final plan = rec.activePlan;
     final minPlan = rec.minimumBaseline;
     final summary = rec.summary;
@@ -616,7 +621,7 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: theme.colorScheme.primaryContainer.withAlpha(90),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(tokens.radiusControl),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -645,19 +650,19 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: theme.colorScheme.errorContainer.withAlpha(140),
-                borderRadius: BorderRadius.circular(12),
+                color: fin.negativeContainer.withAlpha(180),
+                borderRadius: BorderRadius.circular(tokens.radiusControl),
               ),
               child: Row(
                 children: [
                   Icon(Icons.warning_amber_rounded,
-                      size: 18, color: theme.colorScheme.onErrorContainer),
+                      size: 18, color: fin.onNegativeContainer),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       rec.cashFlowWarning!,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onErrorContainer,
+                        color: fin.onNegativeContainer,
                       ),
                     ),
                   ),
@@ -673,49 +678,41 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                   ?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
+            AdaptiveSegmentedControl<PayoffStrategy>(
+              values: const [
                 PayoffStrategy.avalanche,
                 PayoffStrategy.snowball,
                 PayoffStrategy.cashFlowIndex,
-              ]
-                  .map((s) => ChoiceChip(
-                        label: Text(s.label),
-                        selected: _strategy == s,
-                        onSelected: (_) => setState(() => _strategy = s),
-                      ))
-                  .toList(),
+              ],
+              labels: {
+                for (final s in const [
+                  PayoffStrategy.avalanche,
+                  PayoffStrategy.snowball,
+                  PayoffStrategy.cashFlowIndex,
+                ])
+                  s: s.label,
+              },
+              selected: _strategy,
+              onChanged: (s) => setState(() => _strategy = s),
             ),
             if (summary.hasIncomeOrGains) ...[
               const SizedBox(height: 12),
-              SwitchListTile(
+              AdaptiveSwitchTile(
                 contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text(
-                  'Include Income & Gains in Payoff Prediction',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  'Recurring ${money.format(summary.recurringMonthlyIncome)}/mo'
-                  '${summary.monthlyLivingExpenses > 0 ? ' - ${money.format(summary.monthlyLivingExpenses)}/mo exp' : ''}'
-                  ' -> +${moneyCompact.format(rec.incomeExtraMonthlyUsed)}/mo toward debt',
-                ),
+                title: 'Include Income & Gains in Payoff Prediction',
+                subtitle: 'Recurring ${money.format(summary.recurringMonthlyIncome)}/mo'
+                    '${summary.monthlyLivingExpenses > 0 ? ' - ${money.format(summary.monthlyLivingExpenses)}/mo exp' : ''}'
+                    ' -> +${moneyCompact.format(rec.incomeExtraMonthlyUsed)}/mo toward debt',
                 value: _includeIncomeAndGains,
                 onChanged: (v) => setState(() => _includeIncomeAndGains = v),
               ),
               if (_includeIncomeAndGains && summary.oneTimeGainsTotal > 0)
-                SwitchListTile(
+                AdaptiveSwitchTile(
                   contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(
-                    'Apply one-time gains (${money.format(summary.oneTimeGainsTotal)})',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    'Put stock/bonus/windfall gains straight toward top-priority debt',
-                  ),
+                  title:
+                      'Apply one-time gains (${money.format(summary.oneTimeGainsTotal)})',
+                  subtitle:
+                      'Put stock/bonus/windfall gains straight toward top-priority debt',
                   value: _applyOneTimeGains,
                   onChanged: (v) => setState(() => _applyOneTimeGains = v),
                 ),
@@ -733,14 +730,15 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                     ),
                     Text(
                       '${summary.effectiveDebtAllocationPercent.toStringAsFixed(0)}% (+${moneyCompact.format(summary.predictedMonthlyDebtPower)}/mo)',
-                      style: theme.textTheme.labelMedium?.copyWith(
+                      style: AppTheme.tabularStyle(theme.textTheme.labelMedium)
+                          .copyWith(
                         color: theme.colorScheme.primary,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   ],
                 ),
-                Slider(
+                Slider.adaptive(
                   value: summary.effectiveDebtAllocationPercent.clamp(0.0, 100.0),
                   min: 0,
                   max: 100,
@@ -761,14 +759,15 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                 ),
                 Text(
                   '+${moneyCompact.format(_extraMonthly)}/mo',
-                  style: theme.textTheme.titleSmall?.copyWith(
+                  style: AppTheme.tabularStyle(theme.textTheme.titleSmall)
+                      .copyWith(
                     color: theme.colorScheme.primary,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ],
             ),
-            Slider(
+            Slider.adaptive(
               value: _extraMonthly.clamp(0.0, 2000.0),
               min: 0,
               max: 2000,
@@ -777,18 +776,12 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
               onChanged: (v) => setState(() => _extraMonthly = v),
             ),
             if (rec.excessCashAboveBuffer > 0)
-              SwitchListTile(
+              AdaptiveSwitchTile(
                 contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: Text(
-                  'Apply excess cash above ${moneyCompact.format(_emergencyBuffer)} buffer',
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  'One-time ${money.format(rec.excessCashAboveBuffer)} toward priority debt',
-                  style: theme.textTheme.bodySmall,
-                ),
+                title:
+                    'Apply excess cash above ${moneyCompact.format(_emergencyBuffer)} buffer',
+                subtitle:
+                    'One-time ${money.format(rec.excessCashAboveBuffer)} toward priority debt',
                 value: _useExcessCash,
                 onChanged: (v) => setState(() => _useExcessCash = v),
               ),
@@ -802,15 +795,16 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 decoration: BoxDecoration(
-                  color: Colors.green.withAlpha(24),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.green.withAlpha(65)),
+                  color: fin.positiveContainer.withAlpha(180),
+                  borderRadius: BorderRadius.circular(tokens.radiusControl),
+                  border: Border.all(color: fin.positive.withAlpha(70)),
                 ),
                 child: Text(
                   'Minimums only: ${minPlan.hitMaxHorizon ? '50+ yrs' : '${minPlan.monthsToDebtFree} mo'} (${moneyCompact.format(minPlan.totalInterestPaid)} int)  ->  '
                   'Your plan: ${plan.hitMaxHorizon ? '50+ yrs' : '${plan.monthsToDebtFree} mo'} (${moneyCompact.format(plan.totalInterestPaid)} int)',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: Colors.green.shade800,
+                  style: AppTheme.tabularStyle(theme.textTheme.labelMedium)
+                      .copyWith(
+                    color: fin.onPositiveContainer,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -848,7 +842,7 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                     theme,
                     'Saved vs Min',
                     moneyCompact.format(plan.interestSavedVsMinimum),
-                    highlightColor: Colors.green.shade700,
+                    highlightColor: fin.positive,
                   ),
                 ),
               ],
@@ -867,7 +861,7 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                   decoration: BoxDecoration(
                     color: theme.colorScheme.surfaceContainerHighest
                         .withAlpha(90),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(tokens.radiusControl),
                   ),
                   child: Row(
                     children: [
@@ -878,8 +872,9 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                             : theme.colorScheme.secondaryContainer,
                         child: Text(
                           '${item.priorityOrder}',
-                          style: TextStyle(
-                            fontSize: 12,
+                          style: AppTheme.tabularStyle(
+                            theme.textTheme.labelSmall,
+                          ).copyWith(
                             fontWeight: FontWeight.bold,
                             color: item.priorityOrder == 1
                                 ? theme.colorScheme.onPrimary
@@ -1007,6 +1002,8 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
     required HouseholdAccountsSummary summary,
     required NumberFormat money,
   }) {
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final entries = summary.incomeAndGains;
     return ShadcnCard(
       padding: const EdgeInsets.all(16),
@@ -1015,7 +1012,7 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.trending_up, size: 20, color: Colors.green.shade700),
+              Icon(Icons.trending_up, size: 20, color: fin.positive),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1071,22 +1068,20 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: theme.colorScheme.outlineVariant.withAlpha(64),
-                    ),
+                    borderRadius: BorderRadius.circular(tokens.radiusCard),
+                    border: Border.all(color: fin.hairlineBorder),
                   ),
                   child: Row(
                     children: [
                       CircleAvatar(
                         radius: 18,
-                        backgroundColor: Colors.green.withAlpha(32),
+                        backgroundColor: fin.positiveContainer,
                         child: Icon(
                           entry.kind.isGain
                               ? Icons.trending_up
                               : Icons.payments_outlined,
                           size: 18,
-                          color: Colors.green.shade700,
+                          color: fin.onPositiveContainer,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -1112,9 +1107,10 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                       ),
                       Text(
                         money.format(entry.amount),
-                        style: theme.textTheme.titleSmall?.copyWith(
+                        style: AppTheme.tabularStyle(theme.textTheme.titleSmall)
+                            .copyWith(
                           fontWeight: FontWeight.bold,
-                          color: Colors.green.shade700,
+                          color: fin.positive,
                         ),
                       ),
                       IconButton(
@@ -1183,16 +1179,16 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
     FinancialAccount acct,
     NumberFormat money,
   ) {
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final util = acct.utilizationPercent;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withAlpha(64),
-        ),
+        borderRadius: BorderRadius.circular(tokens.radiusCard),
+        border: Border.all(color: fin.hairlineBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1219,11 +1215,10 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
               ),
               Text(
                 money.format(acct.balance),
-                style: theme.textTheme.titleMedium?.copyWith(
+                style: AppTheme.tabularStyle(theme.textTheme.titleMedium)
+                    .copyWith(
                   fontWeight: FontWeight.bold,
-                  color: acct.isDebt
-                      ? theme.colorScheme.error
-                      : Colors.green.shade700,
+                  color: acct.isDebt ? fin.negative : fin.positive,
                 ),
               ),
             ],
@@ -1291,17 +1286,18 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
   }
 
   Widget _tagChip(ThemeData theme, String text, {bool highlight = false}) {
+    final tokens = AppTokens.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: highlight
             ? theme.colorScheme.errorContainer.withAlpha(140)
             : theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
       ),
       child: Text(
         text,
-        style: theme.textTheme.labelSmall?.copyWith(
+        style: AppTheme.tabularStyle(theme.textTheme.labelSmall).copyWith(
           fontWeight: FontWeight.w600,
           color: highlight ? theme.colorScheme.onErrorContainer : null,
         ),
@@ -1609,12 +1605,10 @@ class _AccountEditorSheetState extends State<_AccountEditorSheet> {
               ),
             ],
             const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: _save,
-                child: const Text('Save Account'),
-              ),
+            AdaptiveButton(
+              onPressed: _save,
+              label: 'Save Account',
+              expanded: true,
             ),
           ],
         ),
@@ -1883,12 +1877,10 @@ class _IncomeGainEditorSheetState extends State<_IncomeGainEditorSheet> {
               ),
             ],
             const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: _save,
-                child: const Text('Save Income / Gain'),
-              ),
+            AdaptiveButton(
+              onPressed: _save,
+              label: 'Save Income / Gain',
+              expanded: true,
             ),
           ],
         ),
@@ -2134,9 +2126,11 @@ class _SavingsGoalEditorSheetState extends State<_SavingsGoalEditorSheet> {
                 ],
               ),
               const SizedBox(height: 16),
-              FilledButton(
+              AdaptiveButton(
                 onPressed: _saving ? null : _save,
-                child: const Text('Save Goal'),
+                label: 'Save Goal',
+                isLoading: _saving,
+                expanded: true,
               ),
             ],
           ),

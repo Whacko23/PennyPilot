@@ -2,13 +2,16 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/data/models/category_model.dart';
 import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/presentation/widgets/confidence_badge.dart';
 import 'package:pennypilot/src/presentation/widgets/scanner/line_item_editor_dialog.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 import 'package:pennypilot/src/services/barcode_product_service.dart';
 import 'package:pennypilot/src/services/receipt_extraction_service.dart';
 import 'package:pennypilot/src/services/transaction_reconciliation_service.dart';
@@ -243,7 +246,7 @@ class _ReceiptReviewCardState extends ConsumerState<ReceiptReviewCard> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
+    final picked = await AdaptiveDatePicker.show(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2000),
@@ -450,6 +453,8 @@ class _ReceiptReviewCardState extends ConsumerState<ReceiptReviewCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final appCurrency = ref.watch(appStateProvider).currencyCode;
     final currencySymbol = CurrencyInfo.getSymbol(appCurrency);
     final purchaseItems = _items
@@ -459,11 +464,9 @@ class _ReceiptReviewCardState extends ConsumerState<ReceiptReviewCard> {
         .toList();
     final hasAnyBarcode = purchaseItems.any((e) => e.value.barcode != null);
 
-    return Card(
-      elevation: widget.isModalSheet ? 0 : 1,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Form(
+    return SurfaceCard(
+      padding: EdgeInsets.all(tokens.spaceMd),
+      child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -558,12 +561,11 @@ class _ReceiptReviewCardState extends ConsumerState<ReceiptReviewCard> {
                   Expanded(
                     child: InkWell(
                       onTap: _pickDate,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(tokens.radiusControl),
                       child: InputDecorator(
                         decoration: const InputDecoration(
                           labelText: 'Date',
                           prefixIcon: Icon(Icons.calendar_today_outlined),
-                          border: OutlineInputBorder(),
                         ),
                         child: Text(DateFormat.yMMMd().format(_selectedDate)),
                       ),
@@ -669,7 +671,7 @@ class _ReceiptReviewCardState extends ConsumerState<ReceiptReviewCard> {
                                             'Needs ID • Tap to identify',
                                             style: theme.textTheme.labelSmall
                                                 ?.copyWith(
-                                              color: Colors.orange.shade800,
+                                              color: fin.warning,
                                               fontWeight: FontWeight.w600,
                                             ),
                                           )
@@ -678,7 +680,7 @@ class _ReceiptReviewCardState extends ConsumerState<ReceiptReviewCard> {
                                             'Matched (${item.resolvedBy})',
                                             style: theme.textTheme.labelSmall
                                                 ?.copyWith(
-                                              color: Colors.green.shade700,
+                                              color: fin.positive,
                                             ),
                                           )
                                         else
@@ -699,7 +701,9 @@ class _ReceiptReviewCardState extends ConsumerState<ReceiptReviewCard> {
                             const SizedBox(width: 8),
                             Text(
                               '$currencySymbol${item.amount.toStringAsFixed(2)}',
-                              style: theme.textTheme.bodySmall?.copyWith(
+                              style: AppTheme.tabularStyle(
+                                theme.textTheme.bodySmall,
+                              ).copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -729,7 +733,7 @@ class _ReceiptReviewCardState extends ConsumerState<ReceiptReviewCard> {
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(tokens.radiusSm),
                       ),
                       child: SelectableText(
                         widget.result.rawOcrText!,
@@ -742,49 +746,39 @@ class _ReceiptReviewCardState extends ConsumerState<ReceiptReviewCard> {
                 ),
               ],
               const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: FilledButton.icon(
-                  onPressed: _isSaving ? null : _saveTransaction,
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Icon(_linkToMatch && _activeMatch != null
-                          ? Icons.link
-                          : Icons.check),
-                  label: Text(
-                    _isSaving
-                        ? 'Saving...'
-                        : (_linkToMatch && _activeMatch != null
-                            ? 'Link & Attach Receipt Items'
-                            : 'Import Transaction'),
-                  ),
-                ),
+              AdaptiveButton(
+                label: _isSaving
+                    ? 'Saving...'
+                    : (_linkToMatch && _activeMatch != null
+                        ? 'Link & Attach Receipt Items'
+                        : 'Import Transaction'),
+                icon: _linkToMatch && _activeMatch != null
+                    ? Icons.link
+                    : Icons.check,
+                isLoading: _isSaving,
+                expanded: true,
+                onPressed: _isSaving ? null : _saveTransaction,
               ),
             ],
           ),
         ),
-      ),
     );
   }
 
   Widget _buildReconciliationBanner(ThemeData theme, String currencySymbol) {
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final active = _activeMatch ?? _matchCandidates.first;
     final isDup = active.kind == TransactionMatchKind.duplicateReceipt;
-    final accentColor = isDup ? Colors.orange : Colors.green;
+    final accentColor = isDup ? fin.warning : fin.positive;
+    final bgColor = isDup ? fin.warningContainer : fin.positiveContainer;
+    final fgColor = isDup ? fin.onWarningContainer : fin.onPositiveContainer;
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.all(tokens.spaceMd),
       decoration: BoxDecoration(
-        color: accentColor.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(12),
+        color: bgColor.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(tokens.radiusControl),
         border: Border.all(color: accentColor.withValues(alpha: 0.35)),
       ),
       child: Material(
@@ -792,73 +786,66 @@ class _ReceiptReviewCardState extends ConsumerState<ReceiptReviewCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-          Row(
-            children: [
-              Icon(
-                isDup ? Icons.warning_amber_rounded : Icons.link,
-                size: 18,
-                color: accentColor.shade800,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  isDup
-                      ? 'Possible Duplicate Receipt Detected'
-                      : 'Matches Existing Bank Transaction',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: accentColor.shade900,
+            Row(
+              children: [
+                Icon(
+                  isDup ? Icons.warning_amber_rounded : Icons.link,
+                  size: 18,
+                  color: fgColor,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isDup
+                        ? 'Possible Duplicate Receipt Detected'
+                        : 'Matches Existing Bank Transaction',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: fgColor,
+                    ),
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${active.transaction.merchantName} • '
+              '${DateFormat.yMMMd().format(active.transaction.date)} • '
+              '$currencySymbol${active.transaction.amount.toStringAsFixed(2)}\n'
+              '${active.reason}',
+              style: theme.textTheme.bodySmall,
+            ),
+            if (_matchCandidates.length > 1) ...[
+              const SizedBox(height: 6),
+              DropdownButtonFormField<int>(
+                initialValue: _selectedMatchTxId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  labelText: 'Matched Transaction',
+                ),
+                items: _matchCandidates
+                    .map((c) => DropdownMenuItem(
+                          value: c.transaction.id,
+                          child: Text(
+                            '${c.transaction.merchantName} (${DateFormat.MMMd().format(c.transaction.date)})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ))
+                    .toList(),
+                onChanged: (val) => setState(() => _selectedMatchTxId = val),
               ),
             ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${active.transaction.merchantName} • '
-            '${DateFormat.yMMMd().format(active.transaction.date)} • '
-            '$currencySymbol${active.transaction.amount.toStringAsFixed(2)}\n'
-            '${active.reason}',
-            style: theme.textTheme.bodySmall,
-          ),
-          if (_matchCandidates.length > 1) ...[
-            const SizedBox(height: 6),
-            DropdownButtonFormField<int>(
-              initialValue: _selectedMatchTxId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                isDense: true,
-                labelText: 'Matched Transaction',
-                border: OutlineInputBorder(),
-              ),
-              items: _matchCandidates
-                  .map((c) => DropdownMenuItem(
-                        value: c.transaction.id,
-                        child: Text(
-                          '${c.transaction.merchantName} (${DateFormat.MMMd().format(c.transaction.date)})',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ))
-                  .toList(),
-              onChanged: (val) => setState(() => _selectedMatchTxId = val),
-            ),
-          ],
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: Text(
-              isDup
+            AdaptiveSwitchTile(
+              contentPadding: EdgeInsets.zero,
+              title: isDup
                   ? 'Update existing receipt instead of creating duplicate'
                   : 'Link & attach itemized items to this transaction',
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+              value: _linkToMatch,
+              onChanged: (v) => setState(() => _linkToMatch = v),
             ),
-            value: _linkToMatch,
-            onChanged: (v) => setState(() => _linkToMatch = v),
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }

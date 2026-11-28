@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
-import 'package:pennypilot/src/presentation/providers/budget_provider.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
+import 'package:pennypilot/src/presentation/providers/budget_provider.dart';
+import 'package:pennypilot/src/presentation/widgets/amount_display.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 import 'package:pennypilot/src/services/budget_service.dart';
 
 class SafeToSpend extends ConsumerWidget {
@@ -14,254 +16,222 @@ class SafeToSpend extends ConsumerWidget {
     final safeToSpendAsync = ref.watch(safeToSpendProvider);
     final statusesAsync = ref.watch(budgetStatusesProvider);
     final appCurrency = ref.watch(appStateProvider).currencyCode;
-    final currencySymbol = CurrencyInfo.getSymbol(appCurrency);
-
-    final currencyFormat = NumberFormat.currency(
-      symbol: currencySymbol,
-      decimalDigits: 2,
-    );
 
     return safeToSpendAsync.when(
       data: (SafeToSpendResult result) {
         final theme = Theme.of(context);
-        final colorScheme = theme.colorScheme;
+        final tokens = AppTokens.of(context);
+        final fin = FinancialColors.of(context);
         final catCount = (statusesAsync.valueOrNull ?? const [])
             .where((s) => !s.isOverall)
             .length;
-        if (!result.isBudgetSet) {
-          return Card(
-            elevation: 0,
-            color: colorScheme.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-              side: BorderSide(
-                color: colorScheme.outlineVariant.withAlpha(64),
-              ),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(24),
-              onTap: () => context.push('/budgets'),
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: colorScheme.tertiaryContainer,
-                      child: Icon(
-                        Icons.pie_chart_outline,
-                        color: colorScheme.tertiary,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Budgets & Safe-to-Spend',
-                            style: theme.textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            catCount > 0
-                                ? '$catCount category budget(s) active • Tap to set overall Safe-to-Spend limit'
-                                : 'Set monthly overall & category spending limits to see your daily safe allowance.',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }
-        final progress = result.monthlyBudget > 0
-            ? (result.remainingMonthly / result.monthlyBudget).clamp(0.0, 1.0)
-            : 0.0;
 
-        return InkWell(
-          borderRadius: BorderRadius.circular(32),
-          onTap: () => context.push('/budgets'),
-          child: Container(
-          decoration: BoxDecoration(
-            color: colorScheme.surface,
-            borderRadius: BorderRadius.circular(32),
-            boxShadow: [
-              BoxShadow(
-                color: theme.shadowColor.withAlpha(20),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
-              ),
-            ],
-            border: Border.all(color: colorScheme.outlineVariant.withAlpha(20)),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(28),
-            child: Stack(
+        if (!result.isBudgetSet) {
+          return SurfaceCard(
+            onTap: () => context.push('/budgets'),
+            child: Row(
               children: [
-                Positioned(
-                  top: -20,
-                  right: -20,
-                  child: Container(
-                    width: 100,
-                    height: 100,
-                    decoration: BoxDecoration(
-                      color: colorScheme.tertiary.withAlpha(15),
-                      shape: BoxShape.circle,
-                    ),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(tokens.radiusControl),
+                  ),
+                  child: Icon(
+                    Icons.pie_chart_outline,
+                    color: theme.colorScheme.onPrimaryContainer,
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.all(24),
+                const SizedBox(width: 14),
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.tertiaryContainer
-                                      .withAlpha(51),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Icon(
-                                  Icons.auto_awesome,
-                                  size: 16,
-                                  color: colorScheme.tertiary,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
-                                'SAFE TO SPEND',
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  color: colorScheme.tertiary,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            'TODAY',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color:
-                                  colorScheme.onSurfaceVariant.withAlpha(128),
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
+                      Text('Safe-to-Spend & Budgets',
+                          style: theme.textTheme.titleSmall),
+                      const SizedBox(height: 2),
                       Text(
-                        currencyFormat.format(result.dailySafeAmount),
-                        style: theme.textTheme.displayMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: colorScheme.onSurface,
-                          letterSpacing: -1,
+                        catCount > 0
+                            ? '$catCount category budget(s) active • Set monthly overall limit'
+                            : 'Set a monthly budget limit to see your daily safe allowance.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
-                      ),
-                      const SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Month Progress',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          Text(
-                            '${(progress * 100).toInt()}% left',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: colorScheme.tertiary,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Stack(
-                        children: [
-                          Container(
-                            height: 8,
-                            width: double.infinity,
-                            decoration: BoxDecoration(
-                              color: colorScheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          AnimatedFractionallySizedBox(
-                            duration: const Duration(seconds: 1),
-                            curve: Curves.easeOutCubic,
-                            widthFactor: progress,
-                            child: Container(
-                              height: 8,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    colorScheme.tertiary,
-                                    colorScheme.tertiary.withAlpha(150),
-                                  ],
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _buildMiniStat(context, 'BUDGET',
-                              currencyFormat.format(result.monthlyBudget)),
-                          _buildMiniStat(context, 'REMAINING',
-                              currencyFormat.format(result.remainingMonthly)),
-                        ],
                       ),
                     ],
                   ),
                 ),
+                const Icon(Icons.chevron_right),
               ],
             ),
+          );
+        }
+
+        final ratioLeft = result.monthlyBudget > 0
+            ? (result.remainingMonthly / result.monthlyBudget).clamp(0.0, 1.0)
+            : 0.0;
+        final pctUsed = result.monthlyBudget > 0
+            ? ((result.monthlyBudget - result.remainingMonthly) /
+                    result.monthlyBudget *
+                    100)
+                .clamp(0.0, 999.0)
+            : 0.0;
+
+        final statusColor = result.remainingMonthly < 0
+            ? fin.negative
+            : ratioLeft < 0.2
+                ? fin.warning
+                : fin.positive;
+
+        return SurfaceCard(
+          onTap: () => context.push('/budgets'),
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Safe to spend today',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Flexible(
+                              child: AmountDisplay(
+                                amount: result.dailySafeAmount,
+                                currency: appCurrency,
+                                style: AppTheme.tabularStyle(
+                                  theme.textTheme.displaySmall,
+                                  fontWeight: FontWeight.w700,
+                                  color: theme.colorScheme.onSurface,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '/ day',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => context.push('/budgets'),
+                    child: const Text('Budgets'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Monthly allowance',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Text(
+                    '${(ratioLeft * 100).toStringAsFixed(0)}% remaining',
+                    style: AppTheme.tabularStyle(
+                      theme.textTheme.labelMedium,
+                      color: statusColor,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(tokens.radiusSm),
+                child: LinearProgressIndicator(
+                  value: (pctUsed / 100.0).clamp(0.02, 1.0),
+                  minHeight: 8,
+                  backgroundColor: theme.colorScheme.surfaceContainerHigh,
+                  color: statusColor,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: _BudgetMetric(
+                      label: 'Monthly Limit',
+                      child: AmountDisplay(
+                        amount: result.monthlyBudget,
+                        currency: appCurrency,
+                        style: AppTheme.tabularStyle(
+                          theme.textTheme.titleSmall,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: _BudgetMetric(
+                      label: 'Remaining',
+                      alignEnd: true,
+                      child: AmountDisplay(
+                        amount: result.remainingMonthly,
+                        currency: appCurrency,
+                        style: AppTheme.tabularStyle(
+                          theme.textTheme.titleSmall,
+                          color: statusColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-        ),
         );
       },
       loading: () => const SizedBox.shrink(),
       error: (e, s) => const SizedBox.shrink(),
     );
   }
+}
 
-  Widget _buildMiniStat(BuildContext context, String label, String value) {
+class _BudgetMetric extends StatelessWidget {
+  final String label;
+  final Widget child;
+  final bool alignEnd;
+
+  const _BudgetMetric({
+    required this.label,
+    required this.child,
+    this.alignEnd = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment:
+          alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
         Text(
           label,
           style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant.withAlpha(128),
-            fontWeight: FontWeight.bold,
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        const SizedBox(height: 2),
+        child,
       ],
     );
   }

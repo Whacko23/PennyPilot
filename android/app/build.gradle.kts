@@ -64,12 +64,16 @@ android {
         }
     }
 
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a", "x86_64")
-            isUniversalApk = false
+    if (project.findProperty("split-per-abi")?.toString() == "true") {
+        splits {
+            abi {
+                isEnable = true
+                if (!project.hasProperty("target-platform")) {
+                    reset()
+                    include("arm64-v8a", "x86_64")
+                }
+                isUniversalApk = false
+            }
         }
     }
 

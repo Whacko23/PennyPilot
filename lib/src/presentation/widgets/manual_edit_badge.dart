@@ -35,8 +35,7 @@ class ManualEditBadge extends StatelessWidget {
                 'EDITED',
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: theme.colorScheme.onTertiaryContainer,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],

@@ -9,12 +9,11 @@ void main() {
 
   testWidgets('Transaction details handle long text on small screens',
       (tester) async {
-    final binding = TestWidgetsFlutterBinding.instance;
-    binding.window.physicalSizeTestValue = const Size(320, 640);
-    binding.window.devicePixelRatioTestValue = 1.0;
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
-      binding.window.clearPhysicalSizeTestValue();
-      binding.window.clearDevicePixelRatioTestValue();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
     });
 
     final transaction = TransactionModel()
@@ -30,7 +29,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         child: MediaQuery(
-          data: const MediaQueryData(textScaleFactor: 1.3),
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
           child: MaterialApp(
             home: TransactionDetailsScreen(transaction: transaction),
           ),

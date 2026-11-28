@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pennypilot/src/presentation/providers/email_provider.dart';
 import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
+import 'package:pennypilot/src/presentation/providers/email_provider.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
+import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 import 'package:pennypilot/src/services/auth_service.dart';
 
 class ManageAccountsScreen extends ConsumerStatefulWidget {
@@ -67,28 +71,16 @@ class _ManageAccountsScreenState extends ConsumerState<ManageAccountsScreen> {
   }
 
   Future<void> _disconnectAccount(String email) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Disconnect Account?'),
-        content: Text(
-            'Are you sure you want to disconnect $email? This will not delete your transactions but will stop new ones from being imported.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error),
-            child: const Text('Disconnect'),
-          ),
-        ],
-      ),
+    final confirmed = await AdaptiveDialog.confirm(
+      context,
+      title: 'Disconnect Account?',
+      message:
+          'Are you sure you want to disconnect $email? This will not delete your transactions, only stop future email receipt scans.',
+      confirmLabel: 'Disconnect',
+      destructive: true,
     );
 
-    if (confirmed == true) {
+    if (confirmed) {
       await ref.read(authServiceProvider.notifier).signOut();
       await _loadSyncTimes();
     }
@@ -109,121 +101,126 @@ class _ManageAccountsScreenState extends ConsumerState<ManageAccountsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Watch for state changes
     ref.watch(authServiceProvider);
     final emails = ref.watch(authServiceProvider.notifier).connectedEmails;
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final isApple = AppTheme.isCupertinoPlatform(context);
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Manage Accounts'),
+    return AdaptiveScaffold(
+      appBar: AdaptiveAppBar(
+        title: 'Manage Accounts',
+        actions: isApple
+            ? [
+                IconButton(
+                  icon: const Icon(Icons.add),
+                  tooltip: 'Add Account',
+                  onPressed: _addAccount,
+                ),
+              ]
+            : null,
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator.adaptive())
           : emails.isEmpty
-              ? _buildEmptyState(theme)
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
+              ? EmptyState(
+                  icon: Icons.mail_outline,
+                  title: 'No accounts connected',
+                  message:
+                      'Connect an email account to scan receipts locally.',
+                  action: AdaptiveButton(
+                    label: 'Connect My First Account',
+                    icon: Icons.add,
+                    onPressed: _addAccount,
+                  ),
+                )
+              : ListView.separated(
+                  padding: EdgeInsets.fromLTRB(
+                    tokens.spaceMd,
+                    tokens.spaceMd,
+                    tokens.spaceMd,
+                    isApple ? tokens.spaceLg + bottomSafe : 96 + bottomSafe,
+                  ),
                   itemCount: emails.length,
+                  separatorBuilder: (_, _) => SizedBox(height: tokens.spaceMd),
                   itemBuilder: (context, index) {
                     final email = emails[index];
                     final syncTime = _syncTimes[email];
 
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 16),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                CircleAvatar(
-                                  backgroundColor:
-                                      theme.colorScheme.primaryContainer,
-                                  child: Icon(Icons.email,
-                                      color:
-                                          theme.colorScheme.onPrimaryContainer),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        email,
-                                        style: theme.textTheme.titleMedium,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      Text(
-                                        syncTime != null
-                                            ? 'Last synced: ${DateFormat.yMMMd().add_jm().format(syncTime)}'
-                                            : 'Never synced',
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ],
+                    return SurfaceCard(
+                      padding: EdgeInsets.all(tokens.spaceMd),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(
+                                    tokens.radiusControl,
                                   ),
                                 ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                TextButton.icon(
-                                  onPressed: () => _disconnectAccount(email),
-                                  icon: const Icon(Icons.link_off),
-                                  label: const Text('Disconnect'),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: theme.colorScheme.error,
-                                  ),
+                                child: Icon(
+                                  Icons.email_outlined,
+                                  color: theme.colorScheme.onPrimaryContainer,
                                 ),
-                                const SizedBox(width: 8),
-                                FilledButton.icon(
-                                  onPressed: () => _resyncAccount(email),
-                                  icon: const Icon(Icons.sync),
-                                  label: const Text('Sync Now'),
+                              ),
+                              SizedBox(width: tokens.spaceMd),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      email,
+                                      style: theme.textTheme.titleMedium,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(
+                                      syncTime != null
+                                          ? 'Last synced: ${DateFormat.yMMMd().add_jm().format(syncTime)}'
+                                          : 'Never synced',
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                          ],
-                        ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: tokens.spaceMd),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              AdaptiveButton(
+                                label: 'Disconnect',
+                                icon: Icons.link_off,
+                                variant: AdaptiveButtonVariant.destructive,
+                                onPressed: () => _disconnectAccount(email),
+                              ),
+                              SizedBox(width: tokens.spaceSm),
+                              AdaptiveButton(
+                                label: 'Sync Now',
+                                icon: Icons.sync,
+                                onPressed: () => _resyncAccount(email),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     );
                   },
                 ),
-      floatingActionButton: FloatingActionButton.extended(
+      androidFloatingActionButton: FloatingActionButton.extended(
         onPressed: _addAccount,
         icon: const Icon(Icons.add),
         label: const Text('Add Account'),
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(ThemeData theme) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.mail_outline, size: 64, color: theme.colorScheme.outline),
-          const SizedBox(height: 16),
-          Text(
-            'No accounts connected',
-            style: theme.textTheme.titleLarge,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Connect an email account to track your spending.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: _addAccount,
-            child: const Text('Connect My First Account'),
-          ),
-        ],
       ),
     );
   }

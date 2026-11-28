@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
 
-/// Empty state widget with icon and message
+/// Restrained, content-first empty state without decorative gradient blobs.
 class EmptyState extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -19,67 +20,59 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
 
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // Icon with gradient background
-            Container(
-              width: 120,
-              height: 120,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    theme.colorScheme.primaryContainer,
-                    theme.colorScheme.secondaryContainer,
-                  ],
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(tokens.radiusCard),
+                  border: Border.all(color: fin.hairlineBorder),
                 ),
-                borderRadius: BorderRadius.circular(30),
+                child: Icon(
+                  icon,
+                  size: 28,
+                  color: theme.colorScheme.primary,
+                ),
               ),
-              child: Icon(
-                icon,
-                size: 60,
-                color: theme.colorScheme.onPrimaryContainer,
+              const SizedBox(height: 16),
+              Text(
+                title,
+                style: theme.textTheme.titleLarge,
+                textAlign: TextAlign.center,
               ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Title
-            Text(
-              title,
-              style: theme.textTheme.headlineSmall,
-              textAlign: TextAlign.center,
-            ),
-
-            const SizedBox(height: 12),
-
-            // Message
-            Text(
-              message,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+              const SizedBox(height: 8),
+              Text(
+                message,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
-            ),
-
-            if (action != null) ...[
-              const SizedBox(height: 24),
-              action!,
+              if (action != null) ...[
+                const SizedBox(height: 20),
+                action!,
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Loading state widget
+/// Platform-adaptive loading state widget.
 class LoadingState extends StatelessWidget {
   final String? message;
 
@@ -95,10 +88,9 @@ class LoadingState extends StatelessWidget {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          CircularProgressIndicator(
-            color: theme.colorScheme.primary,
-          ),
+          const CircularProgressIndicator.adaptive(),
           if (message != null) ...[
             const SizedBox(height: 16),
             Text(
@@ -115,7 +107,7 @@ class LoadingState extends StatelessWidget {
   }
 }
 
-/// Error state widget
+/// Actionable error state with human recovery CTA.
 class ErrorState extends StatelessWidget {
   final String title;
   final String message;
@@ -131,59 +123,57 @@ class ErrorState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
 
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // Error icon
-            Container(
-              width: 120,
-              height: 120,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.errorContainer,
-                borderRadius: BorderRadius.circular(30),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: fin.negativeContainer,
+                  borderRadius: BorderRadius.circular(tokens.radiusCard),
+                ),
+                child: Icon(
+                  Icons.error_outline,
+                  size: 28,
+                  color: fin.negative,
+                ),
               ),
-              child: Icon(
-                Icons.error_outline,
-                size: 60,
-                color: theme.colorScheme.onErrorContainer,
+              const SizedBox(height: 16),
+              Text(
+                title,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: fin.negative,
+                ),
+                textAlign: TextAlign.center,
               ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Title
-            Text(
-              title,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                color: theme.colorScheme.error,
+              const SizedBox(height: 8),
+              Text(
+                message,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
-            ),
-
-            const SizedBox(height: 12),
-
-            // Message
-            Text(
-              message,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-
-            if (onRetry != null) ...[
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh),
-                label: Text(AppLocalizations.of(context)!.tryAgain),
-              ),
+              if (onRetry != null) ...[
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(AppLocalizations.of(context)?.tryAgain ?? 'Try Again'),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

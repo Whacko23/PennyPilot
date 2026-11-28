@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pennypilot/src/core/theme/app_tokens.dart';
 import 'package:shimmer/shimmer.dart';
 
 class TransactionShimmer extends StatelessWidget {
@@ -6,28 +7,35 @@ class TransactionShimmer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final placeholderColor = theme.colorScheme.surface;
+    final radius = BorderRadius.circular(tokens.radiusSm);
+
     return Shimmer.fromColors(
-      baseColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-      highlightColor: Theme.of(context).colorScheme.surface,
+      baseColor: theme.colorScheme.surfaceContainerHighest,
+      highlightColor: placeholderColor,
       child: ListView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         itemCount: 5,
         itemBuilder: (context, index) {
           return Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+            padding: EdgeInsets.symmetric(
+              horizontal: tokens.spaceMd,
+              vertical: tokens.spaceSm,
+            ),
             child: Row(
               children: [
                 Container(
-                  width: 48,
-                  height: 48,
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: placeholderColor,
+                    borderRadius: BorderRadius.circular(tokens.radiusControl),
                   ),
                 ),
-                const SizedBox(width: 16),
+                SizedBox(width: tokens.spaceMd),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -35,22 +43,31 @@ class TransactionShimmer extends StatelessWidget {
                       Container(
                         width: double.infinity,
                         height: 14,
-                        color: Colors.white,
+                        decoration: BoxDecoration(
+                          color: placeholderColor,
+                          borderRadius: radius,
+                        ),
                       ),
-                      const SizedBox(height: 8),
+                      SizedBox(height: tokens.spaceSm),
                       Container(
-                        width: 100,
+                        width: 110,
                         height: 10,
-                        color: Colors.white,
+                        decoration: BoxDecoration(
+                          color: placeholderColor,
+                          borderRadius: radius,
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 16),
+                SizedBox(width: tokens.spaceMd),
                 Container(
                   width: 60,
                   height: 14,
-                  color: Colors.white,
+                  decoration: BoxDecoration(
+                    color: placeholderColor,
+                    borderRadius: radius,
+                  ),
                 ),
               ],
             ),

@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pennypilot/src/presentation/providers/data_providers.dart';
-import 'package:pennypilot/src/presentation/widgets/subscription_card.dart';
-import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
-import 'package:pennypilot/src/presentation/widgets/amount_display.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/data/models/subscription_model.dart';
-
-import 'package:pennypilot/src/presentation/screens/subscriptions/add_subscription_sheet.dart';
-import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
+import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/presentation/screens/subscriptions/add_subscription_sheet.dart';
 import 'package:pennypilot/src/presentation/screens/subscriptions/subscription_details_screen.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
+import 'package:pennypilot/src/presentation/widgets/amount_display.dart';
+import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
+import 'package:pennypilot/src/presentation/widgets/subscription_card.dart';
 
 class SubscriptionsScreen extends ConsumerStatefulWidget {
   const SubscriptionsScreen({super.key});
@@ -21,15 +23,12 @@ class SubscriptionsScreen extends ConsumerStatefulWidget {
 }
 
 class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
-  String _filter = 'all'; // 'all', 'active', 'trial', 'paused', 'ended'
+  String _filter = 'all';
 
   void _showAddSheet() {
-    showModalBottomSheet(
+    AdaptiveSheet.show<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => const AddSubscriptionSheet(),
+      builder: (_) => const AddSubscriptionSheet(),
     );
   }
 
@@ -38,17 +37,21 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
     final subscriptionsAsync = ref.watch(subscriptionsProvider);
     final statsAsync = ref.watch(subscriptionStatsProvider);
     final l10n = AppLocalizations.of(context)!;
+    final isIOS = AppTheme.isCupertinoPlatform(context);
+    final bottomPad = 96 + MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
-      body: RefreshIndicator(
+      body: RefreshIndicator.adaptive(
         onRefresh: () async {
           ref.invalidate(subscriptionsProvider);
           ref.invalidate(subscriptionStatsProvider);
-          await Future.delayed(const Duration(milliseconds: 500));
+          await Future.delayed(const Duration(milliseconds: 400));
         },
         child: CustomScrollView(
           slivers: [
-            SliverAppBar.large(
+            SliverAppBar(
+              pinned: true,
+              centerTitle: isIOS,
               title: Text(l10n.subscriptions),
               actions: [
                 IconButton(
@@ -56,22 +59,42 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
                   tooltip: l10n.intelligence,
                   onPressed: () => context.push('/intelligence'),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.account_balance_outlined),
-                  tooltip: 'Import Bank Statement',
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const BankStatementImportScreen(),
-                      ),
-                    );
+                if (isIOS)
+                  IconButton(
+                    icon: const Icon(Icons.add),
+                    tooltip: l10n.addSubscription,
+                    onPressed: _showAddSheet,
+                  ),
+                AdaptiveMenu<String>(
+                  tooltip: 'More options',
+                  items: [
+                    const AdaptiveMenuItem(
+                      value: 'add',
+                      label: 'Add Subscription',
+                      materialIcon: Icons.add,
+                    ),
+                    const AdaptiveMenuItem(
+                      value: 'import',
+                      label: 'Import Statement',
+                      materialIcon: Icons.upload_file_outlined,
+                    ),
+                    AdaptiveMenuItem(
+                      value: 'settings',
+                      label: l10n.settings,
+                      materialIcon: Icons.settings_outlined,
+                    ),
+                  ],
+                  onSelected: (v) {
+                    if (v == 'add') _showAddSheet();
+                    if (v == 'import') {
+                      Navigator.of(context, rootNavigator: true).push(
+                        MaterialPageRoute(
+                          builder: (_) => const BankStatementImportScreen(),
+                        ),
+                      );
+                    }
+                    if (v == 'settings') context.push('/settings');
                   },
-                ),
-                IconButton(
-                  icon: const Icon(Icons.settings_outlined),
-                  tooltip: l10n.settings,
-                  onPressed: () => context.push('/settings'),
                 ),
               ],
             ),
@@ -80,7 +103,7 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
                 if (subscriptions.isEmpty) {
                   return SliverFillRemaining(
                     child: EmptyState(
-                      icon: Icons.subscriptions,
+                      icon: Icons.event_repeat_outlined,
                       title: l10n.noSubscriptionsFound,
                       message: l10n.noSubscriptionsDescription,
                       action: Wrap(
@@ -88,23 +111,23 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
                         runSpacing: 8,
                         alignment: WrapAlignment.center,
                         children: [
-                          FilledButton.icon(
+                          AdaptiveButton(
                             onPressed: _showAddSheet,
-                            icon: const Icon(Icons.add),
-                            label: Text(l10n.addManually),
+                            icon: Icons.add,
+                            label: l10n.addManually,
                           ),
-                          OutlinedButton.icon(
+                          AdaptiveButton(
+                            variant: AdaptiveButtonVariant.outlined,
                             onPressed: () {
-                              Navigator.push(
-                                context,
+                              Navigator.of(context, rootNavigator: true).push(
                                 MaterialPageRoute(
                                   builder: (_) =>
                                       const BankStatementImportScreen(),
                                 ),
                               );
                             },
-                            icon: const Icon(Icons.account_balance_outlined),
-                            label: const Text('Import Statement'),
+                            icon: Icons.upload_file_outlined,
+                            label: 'Import Statement',
                           ),
                         ],
                       ),
@@ -124,17 +147,22 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
                   slivers: [
                     SliverToBoxAdapter(
                       child: statsAsync.when(
-                        data: (stats) => _buildRefinedStats(context, stats),
-                        loading: () => const SizedBox(height: 100),
+                        data: (stats) => Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                          child: _buildRefinedStats(context, stats),
+                        ),
+                        loading: () => const SizedBox(height: 96),
                         error: (_, _) => const SizedBox.shrink(),
                       ),
                     ),
                     SliverToBoxAdapter(
                       child: SizedBox(
-                        height: 56,
+                        height: 52,
                         child: ListView(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 8),
+                            horizontal: 16,
+                            vertical: 6,
+                          ),
                           scrollDirection: Axis.horizontal,
                           children: [
                             _buildFilterChip(l10n.all, 'all'),
@@ -149,20 +177,21 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
                     if (filteredSubscriptions.isEmpty)
                       SliverFillRemaining(
                         child: EmptyState(
-                          icon: Icons.filter_alt_off,
+                          icon: Icons.filter_alt_off_outlined,
                           title: l10n.noFilteredSubscriptions(_filter == 'all'
                               ? l10n.all
                               : _filter.toUpperCase()),
                           message: l10n.trySelectingDifferentFilter,
-                          action: TextButton(
+                          action: AdaptiveButton(
+                            variant: AdaptiveButtonVariant.text,
                             onPressed: () => setState(() => _filter = 'all'),
-                            child: Text(l10n.showAll),
+                            label: l10n.showAll,
                           ),
                         ),
                       )
                     else
                       SliverPadding(
-                        padding: const EdgeInsets.only(bottom: 32),
+                        padding: EdgeInsets.only(bottom: bottomPad),
                         sliver: SliverList(
                           delegate: SliverChildBuilderDelegate(
                             (context, index) {
@@ -171,8 +200,8 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
                                 subscription: subscription,
                                 showDetails: true,
                                 onTap: () {
-                                  Navigator.push(
-                                    context,
+                                  Navigator.of(context, rootNavigator: true)
+                                      .push(
                                     MaterialPageRoute(
                                       builder: (_) => SubscriptionDetailsScreen(
                                         subscription: subscription,
@@ -207,25 +236,11 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
   Widget _buildRefinedStats(BuildContext context, Map<String, dynamic> stats) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
-    final monthlyTotal = stats['totalMonthlySpend'] ?? 0.0;
+    final monthlyTotal = (stats['totalMonthlySpend'] as num? ?? 0).toDouble();
     final annualTotal = monthlyTotal * 12;
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: theme.shadowColor.withAlpha(12),
-            blurRadius: 15,
-            offset: const Offset(0, 8),
-          ),
-        ],
-        border:
-            Border.all(color: theme.colorScheme.outlineVariant.withAlpha(51)),
-      ),
+    return SurfaceCard(
+      padding: const EdgeInsets.all(18),
       child: Column(
         children: [
           Row(
@@ -234,113 +249,71 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      l10n.monthlySpend.toUpperCase(),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.secondary,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
+                    Text(l10n.monthlySpend, style: theme.textTheme.labelSmall),
+                    const SizedBox(height: 2),
                     AmountDisplay(
                       amount: monthlyTotal,
-                      style: theme.textTheme.headlineSmall?.copyWith(
+                      style: AppTheme.tabularStyle(
+                        theme.textTheme.titleLarge,
                         color: theme.colorScheme.onSurface,
-                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ],
                 ),
               ),
-              Container(
-                  height: 40,
-                  width: 1,
-                  color: theme.colorScheme.outlineVariant.withAlpha(51)),
+              const SizedBox(width: 12),
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'PROJECTED ANNUAL',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.2,
-                        ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('Projected Annual', style: theme.textTheme.labelSmall),
+                    const SizedBox(height: 2),
+                    AmountDisplay(
+                      amount: annualTotal,
+                      style: AppTheme.tabularStyle(
+                        theme.textTheme.titleMedium,
+                        color: theme.colorScheme.primary,
                       ),
-                      const SizedBox(height: 4),
-                      AmountDisplay(
-                        amount: annualTotal,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 14),
           const Divider(height: 1),
-          const SizedBox(height: 20),
-          IntrinsicHeight(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildStatItem(
-                    context,
-                    l10n.active,
-                    stats['active']?.toString() ?? '0',
-                    Icons.check_circle_rounded),
-                _buildStatItem(context, l10n.trial,
-                    stats['trial']?.toString() ?? '0', Icons.bolt_rounded),
-                _buildStatItem(
-                    context,
-                    l10n.paused,
-                    stats['paused']?.toString() ?? '0',
-                    Icons.pause_circle_rounded),
-                _buildStatItem(context, l10n.ended,
-                    stats['ended']?.toString() ?? '0', Icons.cancel_rounded),
-              ],
-            ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _buildStatItem(context, l10n.active,
+                  stats['active']?.toString() ?? '0'),
+              _buildStatItem(context, l10n.trial,
+                  stats['trial']?.toString() ?? '0'),
+              _buildStatItem(context, l10n.paused,
+                  stats['paused']?.toString() ?? '0'),
+              _buildStatItem(context, l10n.ended,
+                  stats['ended']?.toString() ?? '0'),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildStatItem(
-    BuildContext context,
-    String label,
-    String value,
-    IconData icon,
-  ) {
+  Widget _buildStatItem(BuildContext context, String label, String value) {
     final theme = Theme.of(context);
-
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(
-          icon,
-          size: 18,
-          color: theme.colorScheme.onSecondaryContainer.withAlpha(204),
-        ),
-        const SizedBox(height: 4),
         Text(
           value,
-          style: theme.textTheme.titleMedium?.copyWith(
-            color: theme.colorScheme.onSecondaryContainer,
-            fontWeight: FontWeight.bold,
-          ),
+          style: AppTheme.tabularStyle(theme.textTheme.titleMedium),
         ),
         Text(
           label,
           style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSecondaryContainer.withAlpha(178),
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
       ],
@@ -353,11 +326,7 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
       child: ChoiceChip(
         label: Text(label),
         selected: _filter == value,
-        onSelected: (selected) {
-          setState(() {
-            _filter = value;
-          });
-        },
+        onSelected: (_) => setState(() => _filter = value),
       ),
     );
   }

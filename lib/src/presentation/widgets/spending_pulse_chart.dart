@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:syncfusion_flutter_charts/charts.dart';
+import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
-import 'package:intl/intl.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
+import 'package:syncfusion_flutter_charts/charts.dart';
 
 class SpendingPulseChart extends ConsumerWidget {
   const SpendingPulseChart({super.key});
@@ -15,81 +17,71 @@ class SpendingPulseChart extends ConsumerWidget {
     final transactionsAsync = ref.watch(recentTransactionsProvider);
     final baseCurrency = ref.watch(appStateProvider).currencyCode;
     final currencyService = ref.watch(currencyApiServiceProvider);
+    final theme = Theme.of(context);
+    final animMs = AppMotion.duration(context).inMilliseconds.toDouble();
 
-    return Card(
-      elevation: 0,
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant.withAlpha(51)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: SizedBox(
-          height: 150,
-          child: transactionsAsync.when(
-            data: (transactions) {
-              final daily = <DateTime, double>{};
-              final now = DateTime.now();
-              // Initialize last 7 days
-              for (int i = 6; i >= 0; i--) {
-                final d = DateTime(now.year, now.month, now.day)
-                    .subtract(Duration(days: i));
-                daily[d] = 0;
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(12, 16, 12, 10),
+      child: SizedBox(
+        height: 148,
+        child: transactionsAsync.when(
+          data: (transactions) {
+            final daily = <DateTime, double>{};
+            final now = DateTime.now();
+            for (int i = 6; i >= 0; i--) {
+              final d = DateTime(now.year, now.month, now.day)
+                  .subtract(Duration(days: i));
+              daily[d] = 0;
+            }
+            for (final t in transactions) {
+              if (t.kind != TransactionKind.expense) continue;
+              final dateKey = DateTime(t.date.year, t.date.month, t.date.day);
+              if (daily.containsKey(dateKey)) {
+                final amt = currencyService.convertToTarget(
+                  t.amount,
+                  fromCurrency: t.currency,
+                  toCurrency: baseCurrency,
+                );
+                daily[dateKey] = (daily[dateKey] ?? 0) + amt;
               }
-              // Aggregate expense transactions by date (converted to base currency)
-              for (final t in transactions) {
-                if (t.kind != TransactionKind.expense) continue;
-                final dateKey = DateTime(t.date.year, t.date.month, t.date.day);
-                if (daily.containsKey(dateKey)) {
-                  final amt = currencyService.convertToTarget(
-                    t.amount,
-                    fromCurrency: t.currency,
-                    toCurrency: baseCurrency,
-                  );
-                  daily[dateKey] = (daily[dateKey] ?? 0) + amt;
-                }
-              }
+            }
 
-              final chartData = daily.entries
-                  .map((e) => _ChartData(e.key, e.value))
-                  .toList()
-                ..sort((a, b) => a.date.compareTo(b.date));
+            final chartData = daily.entries
+                .map((e) => _ChartData(e.key, e.value))
+                .toList()
+              ..sort((a, b) => a.date.compareTo(b.date));
 
-              return SfCartesianChart(
-                plotAreaBorderWidth: 0,
-                primaryXAxis: DateTimeAxis(
-                  dateFormat: DateFormat.E(),
-                  intervalType: DateTimeIntervalType.days,
-                  majorGridLines: const MajorGridLines(width: 0),
-                  axisLine: const AxisLine(width: 0),
-                  labelStyle: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant),
+            return SfCartesianChart(
+              plotAreaBorderWidth: 0,
+              primaryXAxis: DateTimeAxis(
+                dateFormat: DateFormat.E(),
+                intervalType: DateTimeIntervalType.days,
+                majorGridLines: const MajorGridLines(width: 0),
+                axisLine: AxisLine(
+                  color: theme.colorScheme.outlineVariant,
+                  width: 1,
                 ),
-                primaryYAxis: NumericAxis(
-                  isVisible: false,
+                labelStyle: theme.textTheme.labelSmall,
+              ),
+              primaryYAxis: const NumericAxis(isVisible: false),
+              series: <CartesianSeries<_ChartData, DateTime>>[
+                ColumnSeries<_ChartData, DateTime>(
+                  dataSource: chartData,
+                  xValueMapper: (_ChartData data, _) => data.date,
+                  yValueMapper: (_ChartData data, _) => data.amount,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(6),
+                  ),
+                  color: theme.colorScheme.primary,
+                  animationDuration: animMs,
                 ),
-                series: <CartesianSeries<_ChartData, DateTime>>[
-                  ColumnSeries<_ChartData, DateTime>(
-                    dataSource: chartData,
-                    xValueMapper: (_ChartData data, _) => data.date,
-                    yValueMapper: (_ChartData data, _) => data.amount,
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(6)),
-                    color: Theme.of(context)
-                        .colorScheme
-                        .primary
-                        .withValues(alpha: 0.8),
-                    animationDuration: 1000,
-                  )
-                ],
-                tooltipBehavior: TooltipBehavior(enable: true, header: ''),
-              );
-            },
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, s) => const Center(child: Text('Chart error')),
-          ),
+              ],
+              tooltipBehavior: TooltipBehavior(enable: true, header: ''),
+            );
+          },
+          loading: () =>
+              const Center(child: CircularProgressIndicator.adaptive()),
+          error: (e, s) => const Center(child: Text('Unable to load chart')),
         ),
       ),
     );

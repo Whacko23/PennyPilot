@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
@@ -8,8 +9,10 @@ import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/screens/settings/local_llm_settings_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/transaction_details_screen.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
 import 'package:pennypilot/src/presentation/widgets/scanner/line_item_editor_dialog.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 import 'package:pennypilot/src/services/barcode_product_service.dart';
 import 'package:pennypilot/src/services/product_grouping_service.dart';
 
@@ -304,11 +307,11 @@ class ProductsListScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Product Lists'),
+    return const AdaptiveScaffold(
+      appBar: AdaptiveAppBar(
+        title: 'Product Lists',
       ),
-      body: const ProductsListBody(),
+      body: ProductsListBody(),
     );
   }
 }
@@ -402,7 +405,8 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
               label: 'Local AI',
               onPressed: () {
                 Navigator.of(context, rootNavigator: true).push(
-                  MaterialPageRoute(
+                  AdaptiveScaffold.pageRoute(
+                    context,
                     builder: (_) => const LocalLlmSettingsScreen(),
                   ),
                 );
@@ -434,7 +438,7 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
     }.toList();
     if (uniqueDescriptions.isEmpty) return;
 
-    final result = await showDialog<String?>(
+    final result = await AdaptiveDialog.show<String?>(
       context: context,
       builder: (_) => _AssignProductGroupDialog(
         itemLabels: uniqueDescriptions,
@@ -458,7 +462,8 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
 
   void _openReceipt(TransactionModel tx) {
     Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(
+      AdaptiveScaffold.pageRoute(
+        context,
         builder: (_) => TransactionDetailsScreen(transaction: tx),
       ),
     );
@@ -467,6 +472,8 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
     final lineItemsAsync = ref.watch(allLineItemsProvider);
     final txAsync = ref.watch(transactionsProvider);
     final barcodeService = ref.watch(barcodeProductServiceProvider);
@@ -479,7 +486,7 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
     );
 
     if (lineItemsAsync.isLoading || txAsync.isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: CircularProgressIndicator.adaptive());
     }
 
     final effectiveQuery =
@@ -510,14 +517,17 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
         title: 'No Products Recorded Yet',
         message:
             'Scan an itemized receipt or add products inside any transaction to build your searchable product list.',
-        action: FilledButton.icon(
+        action: AdaptiveButton(
           onPressed: () {
             Navigator.of(context, rootNavigator: true).push(
-              MaterialPageRoute(builder: (_) => const ReceiptScanScreen()),
+              AdaptiveScaffold.pageRoute(
+                context,
+                builder: (_) => const ReceiptScanScreen(),
+              ),
             );
           },
-          icon: const Icon(Icons.document_scanner),
-          label: const Text('Scan Receipt'),
+          icon: Icons.document_scanner_outlined,
+          label: 'Scan Receipt',
         ),
       );
     }
@@ -525,10 +535,15 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
     final llmActive = llmService.isInitialized && llmService.isEnabled;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+      padding: EdgeInsets.fromLTRB(
+        tokens.spaceMd,
+        tokens.spaceSm,
+        tokens.spaceMd,
+        96 + bottomSafe,
+      ),
       children: [
         _buildSummaryCard(theme, catalog, money),
-        const SizedBox(height: 12),
+        SizedBox(height: tokens.spaceMd),
         if (widget.showSearchBar) ...[
           TextField(
             controller: _searchCtrl,
@@ -545,39 +560,30 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
                       icon: const Icon(Icons.close),
                     )
                   : null,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
               isDense: true,
             ),
             onChanged: (val) => setState(() => _searchText = val),
           ),
           const SizedBox(height: 10),
         ],
-        SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<ProductCatalogViewMode>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(
-                value: ProductCatalogViewMode.byItem,
-                icon: Icon(Icons.auto_awesome_mosaic_outlined, size: 16),
-                label: Text('By Item', maxLines: 1, softWrap: false),
-              ),
-              ButtonSegment(
-                value: ProductCatalogViewMode.exact,
-                icon: Icon(Icons.shopping_bag_outlined, size: 16),
-                label: Text('Exact', maxLines: 1, softWrap: false),
-              ),
-              ButtonSegment(
-                value: ProductCatalogViewMode.byReceipt,
-                icon: Icon(Icons.receipt_long_outlined, size: 16),
-                label: Text('By Receipt', maxLines: 1, softWrap: false),
-              ),
-            ],
-            selected: {_viewMode},
-            onSelectionChanged: (sel) => setState(() => _viewMode = sel.first),
-          ),
+        AdaptiveSegmentedControl<ProductCatalogViewMode>(
+          values: const [
+            ProductCatalogViewMode.byItem,
+            ProductCatalogViewMode.exact,
+            ProductCatalogViewMode.byReceipt,
+          ],
+          labels: const {
+            ProductCatalogViewMode.byItem: 'By Item',
+            ProductCatalogViewMode.exact: 'Exact',
+            ProductCatalogViewMode.byReceipt: 'By Receipt',
+          },
+          icons: const {
+            ProductCatalogViewMode.byItem: Icons.auto_awesome_mosaic_outlined,
+            ProductCatalogViewMode.exact: Icons.shopping_bag_outlined,
+            ProductCatalogViewMode.byReceipt: Icons.receipt_long_outlined,
+          },
+          selected: _viewMode,
+          onChanged: (mode) => setState(() => _viewMode = mode),
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -709,16 +715,12 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
     ProductCatalogSummary catalog,
     NumberFormat money,
   ) {
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final isByItem = _viewMode == ProductCatalogViewMode.byItem;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withAlpha(60),
-        ),
-      ),
+    return SurfaceCard(
+      backgroundColor: theme.colorScheme.surfaceContainerLow,
+      padding: EdgeInsets.all(tokens.spaceMd),
       child: Row(
         children: [
           _summaryStat(
@@ -733,7 +735,7 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
               theme,
               'Needs ID',
               '${catalog.needsIdCount}',
-              color: Colors.orange.shade700,
+              color: fin.warning,
             ),
         ],
       ),
@@ -751,16 +753,16 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            label.toUpperCase(),
+            label,
             style: theme.textTheme.labelSmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             value,
-            style: theme.textTheme.titleMedium?.copyWith(
+            style: AppTheme.tabularStyle(theme.textTheme.titleMedium).copyWith(
               fontWeight: FontWeight.bold,
               color: color,
             ),
@@ -777,6 +779,8 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
     NumberFormat money, {
     required bool isCanonicalGroup,
   }) {
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final latest = group.purchases.first;
     final subtitleParts = <String>[
       '${group.purchaseCount}x',
@@ -792,214 +796,222 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
             .toList()
         : const <String>[];
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: ExpansionTile(
-        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        leading: CircleAvatar(
-          backgroundColor: group.needsIdentification
-              ? Colors.orange.withAlpha(40)
-              : theme.colorScheme.primaryContainer,
-          child: group.purchaseCount > 1 && !group.needsIdentification
-              ? Text(
-                  '${group.purchaseCount}x',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.onPrimaryContainer,
-                    fontWeight: FontWeight.bold,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SurfaceCard(
+        padding: EdgeInsets.zero,
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          leading: CircleAvatar(
+            backgroundColor: group.needsIdentification
+                ? fin.warningContainer
+                : theme.colorScheme.primaryContainer,
+            child: group.purchaseCount > 1 && !group.needsIdentification
+                ? Text(
+                    '${group.purchaseCount}x',
+                    style: AppTheme.tabularStyle(theme.textTheme.labelMedium)
+                        .copyWith(
+                      color: theme.colorScheme.onPrimaryContainer,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  )
+                : Icon(
+                    group.needsIdentification
+                        ? Icons.qr_code_scanner
+                        : Icons.shopping_bag_outlined,
+                    color: group.needsIdentification
+                        ? fin.onWarningContainer
+                        : theme.colorScheme.onPrimaryContainer,
                   ),
-                )
-              : Icon(
-                  group.needsIdentification
-                      ? Icons.qr_code_scanner
-                      : Icons.shopping_bag_outlined,
-                  color: group.needsIdentification
-                      ? Colors.orange.shade800
-                      : theme.colorScheme.onPrimaryContainer,
+          ),
+          title: Text(
+            group.displayName,
+            style:
+                theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 2),
+              Text(
+                subtitleParts.join(' • '),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
-        ),
-        title: Text(
-          group.displayName,
-          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 2),
-            Text(
-              subtitleParts.join(' • '),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            if (visibleVariants.isNotEmpty ||
-                group.primaryBarcode != null ||
-                group.needsIdentification) ...[
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  ...visibleVariants.take(3).map(
-                        (variant) => Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.secondaryContainer
-                                .withAlpha(140),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            variant,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSecondaryContainer,
+              if (visibleVariants.isNotEmpty ||
+                  group.primaryBarcode != null ||
+                  group.needsIdentification) ...[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    ...visibleVariants.take(3).map(
+                          (variant) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.secondaryContainer
+                                  .withAlpha(140),
+                              borderRadius:
+                                  BorderRadius.circular(tokens.radiusSm),
+                            ),
+                            child: Text(
+                              variant,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSecondaryContainer,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  if (visibleVariants.length > 3)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        '+${visibleVariants.length - 3} more',
-                        style: theme.textTheme.labelSmall,
-                      ),
-                    ),
-                  if (group.primaryBarcode != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        'UPC ${group.primaryBarcode}',
-                        style: theme.textTheme.labelSmall,
-                      ),
-                    ),
-                  if (group.needsIdentification)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Colors.orange.withAlpha(35),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        'Needs ID',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: Colors.orange.shade800,
-                          fontWeight: FontWeight.w600,
+                    if (visibleVariants.length > 3)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(tokens.radiusSm),
+                        ),
+                        child: Text(
+                          '+${visibleVariants.length - 3} more',
+                          style: theme.textTheme.labelSmall,
                         ),
                       ),
-                    ),
-                ],
-              ),
-            ],
-          ],
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              money.format(group.totalSpent),
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            if (group.purchaseCount > 1)
-              Text(
-                '~${money.format(group.averagePrice)} ea',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-          ],
-        ),
-        children: [
-          const Divider(height: 1),
-          ...group.purchases.map((rec) => ListTile(
-                dense: true,
-                title: Text(
-                  isCanonicalGroup
-                      ? rec.item.description.trim()
-                      : '${rec.storeName} • ${DateFormat.yMMMd().format(rec.purchaseDate)}',
-                ),
-                subtitle: Text(
-                  isCanonicalGroup
-                      ? '${rec.storeName} • ${DateFormat.yMMMd().format(rec.purchaseDate)}'
-                          '${rec.metadata?.rawDescription != null && rec.metadata!.rawDescription!.trim().toLowerCase() != rec.item.description.trim().toLowerCase() ? ' (${rec.metadata!.rawDescription})' : ''}'
-                      : (rec.metadata?.rawDescription != null &&
-                              rec.metadata!.rawDescription!.trim().toLowerCase() !=
-                                  rec.item.description.trim().toLowerCase()
-                          ? 'Receipt text: ${rec.metadata!.rawDescription}'
-                          : 'Group: ${rec.canonicalGroup}'),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      money.format(rec.item.amount),
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    IconButton(
-                      tooltip: 'Move to item group',
-                      icon: const Icon(Icons.drive_file_move_outline, size: 18),
-                      onPressed: () => _showAssignGroupDialog(
-                        itemDescriptions: [rec.item.description],
-                        currentGroup: rec.canonicalGroup,
+                    if (group.primaryBarcode != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(tokens.radiusSm),
+                        ),
+                        child: Text(
+                          'UPC ${group.primaryBarcode}',
+                          style: AppTheme.tabularStyle(
+                              theme.textTheme.labelSmall),
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'Edit or scan UPC',
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      onPressed: () => _editProductRecord(rec),
-                    ),
+                    if (group.needsIdentification)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: fin.warningContainer,
+                          borderRadius: BorderRadius.circular(tokens.radiusSm),
+                        ),
+                        child: Text(
+                          'Needs ID',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: fin.onWarningContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
-                onTap: rec.transaction != null
-                    ? () => _openReceipt(rec.transaction!)
-                    : () => _editProductRecord(rec),
-              )),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () => _showAssignGroupDialog(
-                    itemDescriptions: group.variants.isNotEmpty
-                        ? group.variants
-                        : [latest.item.description],
-                    currentGroup: latest.canonicalGroup,
-                  ),
-                  icon: const Icon(Icons.drive_file_move_outline, size: 16),
-                  label: const Text('Change Group'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _editProductRecord(latest),
-                  icon: const Icon(Icons.qr_code_scanner, size: 16),
-                  label: const Text('Edit / Scan UPC'),
-                ),
               ],
-            ),
+            ],
           ),
-        ],
+          trailing: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                money.format(group.totalSpent),
+                style: AppTheme.tabularStyle(theme.textTheme.titleSmall)
+                    .copyWith(fontWeight: FontWeight.bold),
+              ),
+              if (group.purchaseCount > 1)
+                Text(
+                  '~${money.format(group.averagePrice)} ea',
+                  style: AppTheme.tabularStyle(theme.textTheme.labelSmall)
+                      .copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+            ],
+          ),
+          children: [
+            const Divider(height: 1),
+            ...group.purchases.map((rec) => ListTile(
+                  dense: true,
+                  title: Text(
+                    isCanonicalGroup
+                        ? rec.item.description.trim()
+                        : '${rec.storeName} • ${DateFormat.yMMMd().format(rec.purchaseDate)}',
+                  ),
+                  subtitle: Text(
+                    isCanonicalGroup
+                        ? '${rec.storeName} • ${DateFormat.yMMMd().format(rec.purchaseDate)}'
+                            '${rec.metadata?.rawDescription != null && rec.metadata!.rawDescription!.trim().toLowerCase() != rec.item.description.trim().toLowerCase() ? ' (${rec.metadata!.rawDescription})' : ''}'
+                        : (rec.metadata?.rawDescription != null &&
+                                rec.metadata!.rawDescription!.trim().toLowerCase() !=
+                                    rec.item.description.trim().toLowerCase()
+                            ? 'Receipt text: ${rec.metadata!.rawDescription}'
+                            : 'Group: ${rec.canonicalGroup}'),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        money.format(rec.item.amount),
+                        style: AppTheme.tabularStyle(theme.textTheme.bodyMedium)
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      IconButton(
+                        tooltip: 'Move to item group',
+                        icon:
+                            const Icon(Icons.drive_file_move_outline, size: 18),
+                        onPressed: () => _showAssignGroupDialog(
+                          itemDescriptions: [rec.item.description],
+                          currentGroup: rec.canonicalGroup,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Edit or scan UPC',
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        onPressed: () => _editProductRecord(rec),
+                      ),
+                    ],
+                  ),
+                  onTap: rec.transaction != null
+                      ? () => _openReceipt(rec.transaction!)
+                      : () => _editProductRecord(rec),
+                )),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => _showAssignGroupDialog(
+                      itemDescriptions: group.variants.isNotEmpty
+                          ? group.variants
+                          : [latest.item.description],
+                      currentGroup: latest.canonicalGroup,
+                    ),
+                    icon: const Icon(Icons.drive_file_move_outline, size: 16),
+                    label: const Text('Change Group'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _editProductRecord(latest),
+                    icon: const Icon(Icons.qr_code_scanner, size: 16),
+                    label: const Text('Edit / Scan UPC'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1009,17 +1021,19 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
     ReceiptProductsGroup group,
     NumberFormat money,
   ) {
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final tx = group.transaction;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SurfaceCard(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             InkWell(
               onTap: () => _openReceipt(tx),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(tokens.radiusSm),
               child: Row(
                 children: [
                   Expanded(
@@ -1043,9 +1057,8 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
                   ),
                   Text(
                     money.format(tx.amount),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: AppTheme.tabularStyle(theme.textTheme.titleSmall)
+                        .copyWith(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(width: 4),
                   const Icon(Icons.chevron_right, size: 18),
@@ -1055,7 +1068,7 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
             const Divider(height: 16),
             ...group.items.map((rec) => InkWell(
                   onTap: () => _editProductRecord(rec),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(tokens.radiusSm),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 5),
                     child: Row(
@@ -1078,7 +1091,7 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
                                         : 'Group: ${rec.canonicalGroup}',
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: rec.needsIdentification
-                                      ? Colors.orange.shade800
+                                      ? fin.warning
                                       : theme.colorScheme.onSurfaceVariant,
                                 ),
                               ),
@@ -1088,9 +1101,9 @@ class _ProductsListBodyState extends ConsumerState<ProductsListBody> {
                         const SizedBox(width: 8),
                         Text(
                           money.format(rec.item.amount),
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: AppTheme.tabularStyle(
+                            theme.textTheme.bodyMedium,
+                          ).copyWith(fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),

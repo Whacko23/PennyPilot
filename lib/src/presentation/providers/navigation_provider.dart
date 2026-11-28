@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/presentation/screens/dashboard/overview_tab.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/transactions_screen.dart';
 import 'package:pennypilot/src/presentation/screens/subscriptions/subscriptions_screen.dart';
@@ -19,6 +20,7 @@ import 'package:pennypilot/src/presentation/screens/accounts/accounts_debt_scree
 import 'package:pennypilot/src/presentation/screens/assistant/assistant_screen.dart';
 import 'package:pennypilot/src/presentation/screens/budgets/budgets_screen.dart';
 import 'package:pennypilot/src/presentation/screens/settings/wallet_tap_setup_screen.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/presentation/widgets/status_dialogs.dart';
 import 'package:pennypilot/src/presentation/providers/email_provider.dart';
 import 'package:pennypilot/src/presentation/screens/subscriptions/subscription_intelligence_dashboard.dart';
@@ -118,68 +120,49 @@ class DashboardShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isWideScreen = MediaQuery.of(context).size.width > 600;
     final l10n = AppLocalizations.of(context)!;
     final selectedIndex = _calculateSelectedIndex(context);
 
-    return Scaffold(
-      body: Row(
-        children: [
-          if (isWideScreen)
-            NavigationRail(
-              selectedIndex: selectedIndex,
-              onDestinationSelected: (index) => _onItemTapped(index, context),
-              extended: MediaQuery.of(context).size.width > 900,
-              destinations: [
-                NavigationRailDestination(
-                    icon: const Icon(Icons.dashboard_outlined),
-                    selectedIcon: const Icon(Icons.dashboard),
-                    label: Text(l10n.overview)),
-                NavigationRailDestination(
-                    icon: const Icon(Icons.receipt_long_outlined),
-                    selectedIcon: const Icon(Icons.receipt_long),
-                    label: Text(l10n.transactions)),
-                NavigationRailDestination(
-                    icon: const Icon(Icons.subscriptions_outlined),
-                    selectedIcon: const Icon(Icons.subscriptions),
-                    label: Text(l10n.subs)),
-                const NavigationRailDestination(
-                    icon: Icon(Icons.auto_awesome_outlined),
-                    selectedIcon: Icon(Icons.auto_awesome),
-                    label: Text('Assistant')),
-              ],
-            ),
-          Expanded(child: child),
-        ],
+    final destinations = [
+      AdaptiveNavDestination(
+        label: l10n.overview,
+        materialIcon: Icons.grid_view_outlined,
+        materialSelectedIcon: Icons.grid_view_rounded,
+        sfSymbol: 'rectangle.grid.2x2',
+        sfSelectedSymbol: 'rectangle.grid.2x2.fill',
       ),
-      bottomNavigationBar: isWideScreen
-          ? null
-          : NavigationBar(
-              selectedIndex: selectedIndex,
-              onDestinationSelected: (index) => _onItemTapped(index, context),
-              destinations: [
-                NavigationDestination(
-                    icon: const Icon(Icons.dashboard_outlined),
-                    selectedIcon: const Icon(Icons.dashboard),
-                    label: l10n.overview),
-                NavigationDestination(
-                    icon: const Icon(Icons.receipt_long_outlined),
-                    selectedIcon: const Icon(Icons.receipt_long),
-                    label: l10n.transactions),
-                NavigationDestination(
-                    icon: const Icon(Icons.subscriptions_outlined),
-                    selectedIcon: const Icon(Icons.subscriptions),
-                    label: l10n.subs),
-                const NavigationDestination(
-                    icon: Icon(Icons.auto_awesome_outlined),
-                    selectedIcon: Icon(Icons.auto_awesome),
-                    label: 'Assistant'),
-              ],
-            ),
-      floatingActionButton: selectedIndex < 3
+      AdaptiveNavDestination(
+        label: l10n.transactions,
+        materialIcon: Icons.receipt_long_outlined,
+        materialSelectedIcon: Icons.receipt_long,
+        sfSymbol: 'list.bullet.rectangle',
+        sfSelectedSymbol: 'list.bullet.rectangle.fill',
+      ),
+      AdaptiveNavDestination(
+        label: l10n.subs,
+        materialIcon: Icons.event_repeat_outlined,
+        materialSelectedIcon: Icons.event_repeat,
+        sfSymbol: 'repeat.circle',
+        sfSelectedSymbol: 'repeat.circle.fill',
+      ),
+      const AdaptiveNavDestination(
+        label: 'Assistant',
+        materialIcon: Icons.auto_awesome_outlined,
+        materialSelectedIcon: Icons.auto_awesome,
+        sfSymbol: 'sparkles',
+        sfSelectedSymbol: 'sparkles',
+      ),
+    ];
+
+    return AdaptiveScaffold(
+      body: child,
+      destinations: destinations,
+      selectedIndex: selectedIndex,
+      onDestinationSelected: (index) => _onItemTapped(index, context),
+      androidFloatingActionButton: selectedIndex < 3
           ? FloatingActionButton(
               tooltip: 'Quick actions',
-              onPressed: () => _showActionMenu(context, ref),
+              onPressed: () => showQuickActionsMenu(context, ref),
               child: const Icon(Icons.add),
             )
           : null,
@@ -217,170 +200,291 @@ class DashboardShell extends ConsumerWidget {
         break;
     }
   }
+}
 
-  void _showActionMenu(BuildContext parentContext, WidgetRef ref) {
-    final l10n = AppLocalizations.of(parentContext)!;
+/// Shared structured Quick Actions sheet usable from Android FAB or iOS toolbar button.
+Future<void> showQuickActionsMenu(BuildContext parentContext, WidgetRef ref) {
+  final l10n = AppLocalizations.of(parentContext)!;
+  final theme = Theme.of(parentContext);
+  final tokens = AppTokens.of(parentContext);
+  final fin = FinancialColors.of(parentContext);
 
-    showModalBottomSheet(
-      context: parentContext,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetContext) => SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+  return AdaptiveSheet.show<void>(
+    context: parentContext,
+    builder: (sheetContext) => SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          tokens.spaceLg,
+          tokens.spaceXs,
+          tokens.spaceLg,
+          tokens.spaceXl,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Quick Actions', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 12),
+            Row(
               children: [
-              ListTile(
-                leading: const Icon(Icons.receipt_long),
-                title: Text(l10n.addEntry),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  showModalBottomSheet(
-                    context: parentContext,
-                    isScrollControlled: true,
-                    useSafeArea: true,
-                    builder: (_) => const AddTransactionSheet(),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.subscriptions),
-                title: Text(l10n.addSubscription),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  showModalBottomSheet(
-                    context: parentContext,
-                    isScrollControlled: true,
-                    useSafeArea: true,
-                    builder: (_) => const AddSubscriptionSheet(),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.document_scanner),
-                title: Text(l10n.scanReceipt),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  Navigator.of(parentContext, rootNavigator: true).push(
-                    MaterialPageRoute(
-                        builder: (_) => const ReceiptScanScreen()),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.account_balance_outlined),
-                title: const Text('Import Bank Statement'),
-                subtitle: const Text('CSV, PDF, or statement screenshot'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  Navigator.of(parentContext, rootNavigator: true).push(
-                    MaterialPageRoute(
-                        builder: (_) => const BankStatementImportScreen()),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.shopping_bag_outlined),
-                title: const Text('Product Lists'),
-                subtitle: const Text('Browse itemized products, prices & UPCs'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  Navigator.of(parentContext, rootNavigator: true).push(
-                    MaterialPageRoute(
-                        builder: (_) => const ProductsListScreen()),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.account_balance_wallet_outlined),
-                title: const Text('Accounts, Family Debt & APR'),
-                subtitle: const Text('Balances, APR & payoff recommendations'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  Navigator.of(parentContext, rootNavigator: true).push(
-                    MaterialPageRoute(
-                        builder: (_) => const AccountsDebtScreen()),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.pie_chart_outline),
-                title: const Text('Budgets & Category Limits'),
-                subtitle: const Text('Monthly cap, rollovers & category progress'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  parentContext.push('/budgets');
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.contactless_outlined),
-                title: const Text('Apple Pay / Google Wallet Popups'),
-                subtitle: const Text('Instant tap-to-pay shortcut & alert setup'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  parentContext.push('/wallet-tap');
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.sync),
-                title: Text(l10n.scanEmails),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _performEmailScan(parentContext, ref);
-                },
-              ),
+                Expanded(
+                  child: _QuickActionTile(
+                    icon: Icons.add_card_outlined,
+                    label: l10n.addEntry,
+                    color: theme.colorScheme.primary,
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      AdaptiveSheet.show<void>(
+                        context: parentContext,
+                        builder: (_) => const AddTransactionSheet(),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _QuickActionTile(
+                    icon: Icons.document_scanner_outlined,
+                    label: l10n.scanReceipt,
+                    color: theme.colorScheme.secondary,
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      Navigator.of(parentContext, rootNavigator: true).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ReceiptScanScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
               ],
             ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _QuickActionTile(
+                    icon: Icons.upload_file_outlined,
+                    label: 'Import Statement',
+                    color: fin.transfer,
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      Navigator.of(parentContext, rootNavigator: true).push(
+                        MaterialPageRoute(
+                          builder: (_) => const BankStatementImportScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _QuickActionTile(
+                    icon: Icons.event_repeat_outlined,
+                    label: l10n.addSubscription,
+                    color: fin.positive,
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      AdaptiveSheet.show<void>(
+                        context: parentContext,
+                        builder: (_) => const AddSubscriptionSheet(),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Plan & Capture',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: fin.surfaceCard,
+                borderRadius: BorderRadius.circular(tokens.radiusCard),
+                border: Border.all(color: fin.hairlineBorder),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.account_balance_wallet_outlined),
+                    title: const Text('Accounts, Family Debt & APR'),
+                    subtitle: const Text('Balances, savings goals & payoff plan'),
+                    trailing: const Icon(Icons.chevron_right, size: 18),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      Navigator.of(parentContext, rootNavigator: true).push(
+                        MaterialPageRoute(
+                          builder: (_) => const AccountsDebtScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  const Divider(height: 1, indent: 56),
+                  ListTile(
+                    leading: const Icon(Icons.pie_chart_outline),
+                    title: const Text('Budgets & Category Limits'),
+                    subtitle: const Text('Monthly cap, rollovers & alerts'),
+                    trailing: const Icon(Icons.chevron_right, size: 18),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      parentContext.push('/budgets');
+                    },
+                  ),
+                  const Divider(height: 1, indent: 56),
+                  ListTile(
+                    leading: const Icon(Icons.contactless_outlined),
+                    title: Text(
+                      AppTheme.isCupertinoPlatform(parentContext)
+                          ? 'Apple Pay Shortcut Popups'
+                          : 'Google Wallet & Tap Popups',
+                    ),
+                    subtitle: const Text('Instant local tap confirmation'),
+                    trailing: const Icon(Icons.chevron_right, size: 18),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      parentContext.push('/wallet-tap');
+                    },
+                  ),
+                  const Divider(height: 1, indent: 56),
+                  ListTile(
+                    leading: const Icon(Icons.shopping_bag_outlined),
+                    title: const Text('Product Lists'),
+                    subtitle: const Text('Itemized receipts, prices & UPCs'),
+                    trailing: const Icon(Icons.chevron_right, size: 18),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      Navigator.of(parentContext, rootNavigator: true).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ProductsListScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  const Divider(height: 1, indent: 56),
+                  ListTile(
+                    leading: const Icon(Icons.sync_outlined),
+                    title: Text(l10n.scanEmails),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _performEmailScan(parentContext, ref);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _QuickActionTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _QuickActionTile({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
+
+    return Material(
+      color: fin.surfaceCard,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.radiusControl),
+        side: BorderSide(color: fin.hairlineBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: color.withAlpha(28),
+                  borderRadius: BorderRadius.circular(tokens.radiusSm),
+                ),
+                child: Icon(icon, size: 19, color: color),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.labelLarge,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+}
 
-  Future<void> _performEmailScan(BuildContext context, WidgetRef ref) async {
-    if (!context.mounted) return;
-    final l10n = AppLocalizations.of(context)!;
-    final messenger = ScaffoldMessenger.of(context);
-    final errorColor = Theme.of(context).colorScheme.error;
-    BuildContext? loadingDialogContext;
+Future<void> _performEmailScan(BuildContext context, WidgetRef ref) async {
+  if (!context.mounted) return;
+  final l10n = AppLocalizations.of(context)!;
+  final messenger = ScaffoldMessenger.of(context);
+  final errorColor = Theme.of(context).colorScheme.error;
+  BuildContext? loadingDialogContext;
 
-    try {
-      showDialog(
+  try {
+    AdaptiveDialog.show<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) {
+        loadingDialogContext = dialogCtx;
+        return const ScanningDialog();
+      },
+    );
+
+    final count = await ref.read(emailServiceProvider).scanEmails();
+
+    if (loadingDialogContext != null && loadingDialogContext!.mounted) {
+      Navigator.of(loadingDialogContext!).pop();
+    }
+    loadingDialogContext = null;
+
+    if (context.mounted) {
+      AdaptiveDialog.show<void>(
         context: context,
-        barrierDismissible: false,
-        builder: (dialogCtx) {
-          loadingDialogContext = dialogCtx;
-          return const ScanningDialog();
-        },
+        builder: (_) => SuccessDialog(count: count),
       );
-
-      final count = await ref.read(emailServiceProvider).scanEmails();
-
-      if (loadingDialogContext != null && loadingDialogContext!.mounted) {
-        Navigator.of(loadingDialogContext!).pop();
-      }
-      loadingDialogContext = null;
-
-      if (context.mounted) {
-        showDialog(
-          context: context,
-          builder: (_) => SuccessDialog(count: count),
-        );
-      }
-    } catch (e) {
-      if (loadingDialogContext != null && loadingDialogContext!.mounted) {
-        Navigator.of(loadingDialogContext!).pop();
-      }
-      if (context.mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(l10n.errorScanning(e.toString())),
-            backgroundColor: errorColor,
-          ),
-        );
-      }
+    }
+  } catch (e) {
+    if (loadingDialogContext != null && loadingDialogContext!.mounted) {
+      Navigator.of(loadingDialogContext!).pop();
+    }
+    if (context.mounted) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(l10n.errorScanning(e.toString())),
+          backgroundColor: errorColor,
+        ),
+      );
     }
   }
 }

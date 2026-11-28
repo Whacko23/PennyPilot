@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/data/models/subscription_model.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 import 'package:pennypilot/src/services/accounts_debt_service.dart';
 import 'package:pennypilot/src/services/bank_statement_service.dart';
@@ -128,7 +130,7 @@ class _BankStatementImportScreenState
   }
 
   Future<void> _pasteStatementText() async {
-    final submitted = await showDialog<String>(
+    final submitted = await AdaptiveDialog.show<String>(
       context: context,
       builder: (_) => const _PasteStatementDialog(),
     );
@@ -319,9 +321,9 @@ class _BankStatementImportScreenState
     final selectedSubCount =
         parsed?.detectedSubscriptions.where((s) => s.selected).length ?? 0;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Import Bank Statement'),
+    return AdaptiveScaffold(
+      appBar: const AdaptiveAppBar(
+        title: 'Import Bank Statement',
       ),
       body: Column(
         children: [
@@ -332,33 +334,29 @@ class _BankStatementImportScreenState
                 _buildSourcePickerCard(theme),
                 if (_isAnalyzing) ...[
                   const SizedBox(height: 20),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Row(
-                        children: [
-                          const CircularProgressIndicator(strokeWidth: 3),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Text(
-                              _statusMessage ?? 'Analyzing statement...',
-                              style: theme.textTheme.bodyMedium,
-                            ),
+                  SurfaceCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Row(
+                      children: [
+                        const CircularProgressIndicator.adaptive(strokeWidth: 3),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Text(
+                            _statusMessage ?? 'Analyzing statement...',
+                            style: theme.textTheme.bodyMedium,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
                 if (_errorMessage != null && !_isAnalyzing) ...[
                   const SizedBox(height: 16),
-                  Container(
+                  SurfaceCard(
+                    backgroundColor:
+                        theme.colorScheme.errorContainer.withValues(alpha: 0.4),
+                    borderColor: theme.colorScheme.error.withValues(alpha: 0.25),
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.errorContainer
-                          .withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
                     child: Row(
                       children: [
                         Icon(Icons.info_outline,
@@ -559,12 +557,8 @@ class _BankStatementImportScreenState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'CURRENT SAVED SUMMARY',
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: theme.colorScheme.primary,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1.1,
-          ),
+          'Current Saved Summary',
+          style: theme.textTheme.titleMedium,
         ),
         const SizedBox(height: 8),
         Row(
@@ -675,20 +669,13 @@ class _BankStatementImportScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SwitchListTile(
+          AdaptiveSwitchTile(
             contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: const Text(
-              'Link & Update Account / Debt Profile',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            subtitle: Text(
-              meta?.endingBalance != null
-                  ? 'Detected balance $symbol${meta!.endingBalance!.toStringAsFixed(2)}'
-                      '${meta.aprPercent != null ? ' • ${meta.aprPercent!.toStringAsFixed(2)}% APR' : ''}'
-                  : 'Assign statement to a person & account balance',
-              style: theme.textTheme.bodySmall,
-            ),
+            title: 'Link & Update Account / Debt Profile',
+            subtitle: meta?.endingBalance != null
+                ? 'Detected balance $symbol${meta!.endingBalance!.toStringAsFixed(2)}'
+                    '${meta.aprPercent != null ? ' • ${meta.aprPercent!.toStringAsFixed(2)}% APR' : ''}'
+                : 'Assign statement to a person & account balance',
             value: _syncAccountOnImport,
             onChanged: (v) => setState(() => _syncAccountOnImport = v),
           ),
@@ -826,6 +813,7 @@ class _BankStatementImportScreenState
     BankStatementParseResult parsed,
     NumberFormat format,
   ) {
+    final fin = FinancialColors.of(context);
     final avgMonthly = parsed.monthlySummaries.isEmpty
         ? 0.0
         : parsed.totalExpenditure / parsed.monthlySummaries.length;
@@ -847,9 +835,9 @@ class _BankStatementImportScreenState
             alignment: Alignment.centerLeft,
             child: Text(
               format.format(parsed.totalExpenditure),
-              style: theme.textTheme.titleLarge?.copyWith(
+              style: AppTheme.tabularStyle(theme.textTheme.titleLarge).copyWith(
                 fontWeight: FontWeight.bold,
-                color: theme.colorScheme.error,
+                color: fin.negative,
               ),
             ),
           ),
@@ -863,7 +851,7 @@ class _BankStatementImportScreenState
             alignment: Alignment.centerLeft,
             child: Text(
               '${format.format(parsed.totalMonthlySubscriptions)}/mo',
-              style: theme.textTheme.titleLarge?.copyWith(
+              style: AppTheme.tabularStyle(theme.textTheme.titleLarge).copyWith(
                 fontWeight: FontWeight.bold,
                 color: theme.colorScheme.primary,
               ),
@@ -879,7 +867,7 @@ class _BankStatementImportScreenState
             alignment: Alignment.centerLeft,
             child: Text(
               format.format(avgMonthly),
-              style: theme.textTheme.titleLarge?.copyWith(
+              style: AppTheme.tabularStyle(theme.textTheme.titleLarge).copyWith(
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -894,9 +882,9 @@ class _BankStatementImportScreenState
             alignment: Alignment.centerLeft,
             child: Text(
               format.format(parsed.totalIncome),
-              style: theme.textTheme.titleLarge?.copyWith(
+              style: AppTheme.tabularStyle(theme.textTheme.titleLarge).copyWith(
                 fontWeight: FontWeight.bold,
-                color: Colors.green.shade700,
+                color: fin.positive,
               ),
             ),
           ),
@@ -910,6 +898,8 @@ class _BankStatementImportScreenState
     BankStatementParseResult parsed,
     NumberFormat format,
   ) {
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final months = parsed.monthlySummaries;
     final maxExp = months.isEmpty
         ? 1.0
@@ -950,16 +940,18 @@ class _BankStatementImportScreenState
                           ),
                           Text(
                             format.format(m.expenditure),
-                            style: theme.textTheme.titleSmall?.copyWith(
+                            style: AppTheme.tabularStyle(
+                              theme.textTheme.titleSmall,
+                            ).copyWith(
                               fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.error,
+                              color: fin.negative,
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 6),
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(tokens.radiusSm),
                         child: LinearProgressIndicator(
                           value: ratio,
                           minHeight: 8,
@@ -988,7 +980,7 @@ class _BankStatementImportScreenState
                             Text(
                               'Income: ${format.format(m.income)}',
                               style: theme.textTheme.labelSmall?.copyWith(
-                                color: Colors.green.shade700,
+                                color: fin.positive,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -1040,7 +1032,7 @@ class _BankStatementImportScreenState
                     sub.detectionSource == SubscriptionDetectionSource.pattern
                         ? 'Recurring (${sub.occurrences}x)'
                         : 'Known service';
-                return CheckboxListTile(
+                return CheckboxListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   value: sub.selected,
                   onChanged: (val) async {
@@ -1059,7 +1051,8 @@ class _BankStatementImportScreenState
                       ),
                       Text(
                         '${format.format(sub.monthlyEquivalent)}/mo',
-                        style: theme.textTheme.titleSmall?.copyWith(
+                        style: AppTheme.tabularStyle(theme.textTheme.titleSmall)
+                            .copyWith(
                           fontWeight: FontWeight.bold,
                           color: theme.colorScheme.primary,
                         ),
@@ -1084,6 +1077,8 @@ class _BankStatementImportScreenState
     BankStatementParseResult parsed,
     NumberFormat format,
   ) {
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final visible = parsed.entries.where((e) {
       switch (_entryFilter) {
         case 'expenses':
@@ -1136,7 +1131,7 @@ class _BankStatementImportScreenState
             itemBuilder: (context, index) {
               final entry = visible[index];
               final isIncome = entry.kind == TransactionKind.income;
-              return CheckboxListTile(
+              return CheckboxListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 value: entry.selected,
                 onChanged: (val) async {
@@ -1155,10 +1150,11 @@ class _BankStatementImportScreenState
                     ),
                     Text(
                       '${isIncome ? '+' : '-'}${format.format(entry.amount)}',
-                      style: TextStyle(
+                      style: AppTheme.tabularStyle(theme.textTheme.bodyMedium)
+                          .copyWith(
                         fontWeight: FontWeight.bold,
                         color: isIncome
-                            ? Colors.green.shade700
+                            ? fin.positive
                             : theme.colorScheme.onSurface,
                       ),
                     ),
@@ -1195,7 +1191,7 @@ class _BankStatementImportScreenState
                             horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
                           color: theme.colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(tokens.radiusSm),
                         ),
                         child: Text(
                           'SUB',
@@ -1210,13 +1206,13 @@ class _BankStatementImportScreenState
                         padding: const EdgeInsets.symmetric(
                             horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.green.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(6),
+                          color: fin.positiveContainer,
+                          borderRadius: BorderRadius.circular(tokens.radiusSm),
                         ),
                         child: Text(
                           'LINKS TO RECEIPT',
                           style: theme.textTheme.labelSmall?.copyWith(
-                            color: Colors.green.shade800,
+                            color: fin.onPositiveContainer,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -1227,7 +1223,7 @@ class _BankStatementImportScreenState
                             horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
                           color: theme.colorScheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(tokens.radiusSm),
                         ),
                         child: Text(
                           'DUP',
@@ -1239,7 +1235,7 @@ class _BankStatementImportScreenState
                       Text(
                         entry.matchReason!,
                         style: theme.textTheme.labelSmall?.copyWith(
-                          color: Colors.green.shade700,
+                          color: fin.positive,
                         ),
                       ),
                   ],

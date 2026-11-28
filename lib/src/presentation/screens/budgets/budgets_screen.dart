@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/data/models/budget_model.dart';
 import 'package:pennypilot/src/data/models/category_model.dart';
 import 'package:pennypilot/src/helpers/icon_helper.dart';
@@ -8,6 +9,9 @@ import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/budget_provider.dart';
 import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
+import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 import 'package:pennypilot/src/services/budget_service.dart';
 
 class BudgetsScreen extends ConsumerWidget {
@@ -22,10 +26,8 @@ class BudgetsScreen extends ConsumerWidget {
     final categories = ref.read(categoriesProvider).valueOrNull ?? const [];
     final symbol =
         CurrencyInfo.getSymbol(ref.read(appStateProvider).currencyCode);
-    await showModalBottomSheet<bool>(
+    await AdaptiveSheet.show<bool>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (_) => _BudgetEditorSheet(
         categories: categories,
         currencySymbol: symbol,
@@ -56,11 +58,19 @@ class BudgetsScreen extends ConsumerWidget {
     final appCurrency = ref.watch(appStateProvider).currencyCode;
     final symbol = CurrencyInfo.getSymbol(appCurrency);
     final money = NumberFormat.currency(symbol: symbol, decimalDigits: 2);
+    final isIOS = AppTheme.isCupertinoPlatform(context);
+    final bottomPad = 96 + MediaQuery.paddingOf(context).bottom;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Budgets & Category Limits'),
+    return AdaptiveScaffold(
+      appBar: AdaptiveAppBar(
+        title: 'Budgets & Limits',
         actions: [
+          if (isIOS)
+            IconButton(
+              icon: const Icon(Icons.add),
+              tooltip: 'Set Budget',
+              onPressed: () => _openEditor(context, ref),
+            ),
           IconButton(
             icon: const Icon(Icons.autorenew),
             tooltip: 'Process Rollovers',
@@ -71,24 +81,30 @@ class BudgetsScreen extends ConsumerWidget {
                     currencyService: currencyService,
                   );
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Rollover balances checked and updated.'),
-                  ),
-                );
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    const SnackBar(
+                      content: Text('Rollover balances checked and updated.'),
+                    ),
+                  );
               }
             },
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      androidFloatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openEditor(context, ref),
         icon: const Icon(Icons.add),
         label: const Text('Set Budget'),
       ),
       body: statusesAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error loading budgets: $e')),
+        loading: () => const LoadingState(),
+        error: (e, _) => ErrorState(
+          title: 'Could not load budgets',
+          message: e.toString(),
+          onRetry: () => ref.invalidate(budgetStatusesProvider),
+        ),
         data: (statuses) {
           final overall = statuses.where((s) => s.isOverall).firstOrNull;
           final categoryStatuses =
@@ -96,7 +112,7 @@ class BudgetsScreen extends ConsumerWidget {
           final safe = safeAsync.valueOrNull;
 
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+            padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
             children: [
               _OverallBudgetHeroCard(
                 overall: overall,
@@ -111,6 +127,15 @@ class BudgetsScreen extends ConsumerWidget {
                 onDeleteOverall: overall == null
                     ? null
                     : () async {
+                        final ok = await AdaptiveDialog.confirm(
+                          context,
+                          title: 'Delete Overall Budget?',
+                          message:
+                              'Removes your overall monthly cap and resets daily Safe-to-Spend.',
+                          confirmLabel: 'Delete',
+                          destructive: true,
+                        );
+                        if (!ok) return;
                         await ref
                             .read(budgetServiceProvider)
                             .deleteBudget(null);
@@ -120,48 +145,45 @@ class BudgetsScreen extends ConsumerWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Category Budgets (${categoryStatuses.length})',
-                    style: theme.textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.bold),
+                  Expanded(
+                    child: Text(
+                      'Category Budgets (${categoryStatuses.length})',
+                      style: theme.textTheme.titleMedium,
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   TextButton.icon(
                     onPressed: () => _openEditor(context, ref),
                     icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add Category Limit'),
+                    label: const Text('Add Limit'),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               if (categoryStatuses.isEmpty)
-                Card(
-                  elevation: 0,
-                  color: theme.colorScheme.surfaceContainerLow,
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.pie_chart_outline,
-                          size: 36,
-                          color: theme.colorScheme.primary,
+                SurfaceCard(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.pie_chart_outline,
+                        size: 32,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'No category budgets set yet',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Add weekly or monthly caps for Groceries, Dining, Shopping, or Bills.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
-                        const SizedBox(height: 10),
-                        Text(
-                          'No category budgets set yet',
-                          style: theme.textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Add monthly or weekly caps for Groceries, Dining, Shopping, or Bills to track real-time progress.',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 )
               else
@@ -175,6 +197,14 @@ class BudgetsScreen extends ConsumerWidget {
                       existing: status.budget,
                     ),
                     onDelete: () async {
+                      final ok = await AdaptiveDialog.confirm(
+                        context,
+                        title: 'Delete "${status.label}" budget?',
+                        message: 'Removes this category spending cap.',
+                        confirmLabel: 'Delete',
+                        destructive: true,
+                      );
+                      if (!ok) return;
                       await ref
                           .read(budgetServiceProvider)
                           .deleteBudget(status.budget.categoryId);
@@ -207,148 +237,147 @@ class _OverallBudgetHeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
+
     if (overall == null) {
-      return Card(
-        elevation: 0,
-        color: theme.colorScheme.primaryContainer.withAlpha(90),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.auto_awesome, color: theme.colorScheme.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Set Your Overall Monthly Budget',
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Sets your daily Safe-to-Spend allowance after subtracting upcoming subscriptions and monthly expenses.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                onPressed: onConfigureOverall,
-                icon: const Icon(Icons.tune),
-                label: const Text('Configure Monthly Budget'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final statusColor = overall!.isOverBudget
-        ? theme.colorScheme.error
-        : overall!.isNearLimit
-            ? Colors.orange.shade700
-            : Colors.green.shade700;
-    final progress = (overall!.percentUsed / 100.0).clamp(0.0, 1.0);
-
-    return Card(
-      elevation: 0,
-      color: theme.colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: BorderSide(color: theme.colorScheme.outlineVariant.withAlpha(70)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
+      return SurfaceCard(
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  backgroundColor: statusColor.withAlpha(30),
-                  child: Icon(Icons.account_balance_wallet, color: statusColor),
-                ),
-                const SizedBox(width: 12),
+                Icon(Icons.auto_awesome, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Overall Budget (${_periodLabel(overall!.budget.period)})',
-                        style: theme.textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      Text(
-                        '${money.format(overall!.spent)} spent of ${money.format(overall!.effectiveLimit)}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    'Set Overall Monthly Budget',
+                    style: theme.textTheme.titleMedium,
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined),
-                  tooltip: 'Edit Overall Budget',
-                  onPressed: onConfigureOverall,
-                ),
-                if (onDeleteOverall != null)
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, color: Colors.red),
-                    tooltip: 'Delete Overall Budget',
-                    onPressed: onDeleteOverall,
-                  ),
               ],
             ),
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 10,
-                backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                color: statusColor,
+            const SizedBox(height: 8),
+            Text(
+              'Calculates your daily Safe-to-Spend allowance after subtracting upcoming subscriptions and monthly expenses.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              children: [
-                Text(
-                  overall!.isOverBudget
-                      ? 'Over by ${money.format(overall!.remaining.abs())}'
-                      : '${money.format(overall!.remaining)} remaining (${(100 - overall!.percentUsed).clamp(0, 100).toStringAsFixed(0)}%)',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: statusColor,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                if (safe != null && safe!.isBudgetSet)
-                  Text(
-                    '• Safe today: ${money.format(safe!.dailySafeAmount)}/day',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                if (overall!.budget.rollover)
-                  Text(
-                    '• Rollover enabled',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
+            const SizedBox(height: 14),
+            AdaptiveButton(
+              onPressed: onConfigureOverall,
+              icon: Icons.tune,
+              label: 'Configure Monthly Budget',
             ),
           ],
         ),
+      );
+    }
+
+    final statusColor = overall!.isOverBudget
+        ? fin.negative
+        : overall!.isNearLimit
+            ? fin.warning
+            : fin.positive;
+    final progress = overall!.spent > 0
+        ? (overall!.percentUsed / 100.0).clamp(0.02, 1.0)
+        : 0.0;
+
+    return SurfaceCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: statusColor.withAlpha(28),
+                  borderRadius: BorderRadius.circular(tokens.radiusControl),
+                ),
+                child: Icon(
+                  Icons.account_balance_wallet_outlined,
+                  color: statusColor,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Overall Budget (${_periodLabel(overall!.budget.period)})',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    Text(
+                      '${money.format(overall!.spent)} spent of ${money.format(overall!.effectiveLimit)}',
+                      style: AppTheme.tabularStyle(
+                        theme.textTheme.bodySmall,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.edit_outlined),
+                tooltip: 'Edit Overall Budget',
+                onPressed: onConfigureOverall,
+              ),
+              if (onDeleteOverall != null)
+                IconButton(
+                  icon: Icon(Icons.delete_outline, color: fin.negative),
+                  tooltip: 'Delete Overall Budget',
+                  onPressed: onDeleteOverall,
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(tokens.radiusSm),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 10,
+              backgroundColor: theme.colorScheme.surfaceContainerHigh,
+              color: statusColor,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 6,
+            children: [
+              Text(
+                overall!.isOverBudget
+                    ? 'Over by ${money.format(overall!.remaining.abs())}'
+                    : '${money.format(overall!.remaining)} remaining (${(100 - overall!.percentUsed).clamp(0, 100).toStringAsFixed(0)}%)',
+                style: AppTheme.tabularStyle(
+                  theme.textTheme.labelMedium,
+                  color: statusColor,
+                ),
+              ),
+              if (safe != null && safe!.isBudgetSet)
+                Text(
+                  'Safe today: ${money.format(safe!.dailySafeAmount)}/day',
+                  style: AppTheme.tabularStyle(
+                    theme.textTheme.labelMedium,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              if (overall!.budget.rollover)
+                Text(
+                  'Rollover enabled',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -370,31 +399,33 @@ class _CategoryBudgetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final statusColor = status.isOverBudget
-        ? theme.colorScheme.error
+        ? fin.negative
         : status.isNearLimit
-            ? Colors.orange.shade700
-            : Colors.green.shade700;
-    final progress = (status.percentUsed / 100.0).clamp(0.0, 1.0);
+            ? fin.warning
+            : fin.positive;
+    final progress = status.spent > 0
+        ? (status.percentUsed / 100.0).clamp(0.02, 1.0)
+        : 0.0;
 
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 10),
-      color: theme.colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: theme.colorScheme.outlineVariant.withAlpha(60)),
-      ),
-      child: Padding(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SurfaceCard(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: statusColor.withAlpha(28),
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: statusColor.withAlpha(28),
+                    borderRadius: BorderRadius.circular(tokens.radiusSm),
+                  ),
                   child: Icon(
                     IconHelper.getIconData(status.category?.icon ?? 'category'),
                     size: 18,
@@ -406,11 +437,7 @@ class _CategoryBudgetCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        status.label,
-                        style: theme.textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
+                      Text(status.label, style: theme.textTheme.titleSmall),
                       Text(
                         '${_periodLabel(status.budget.period)}'
                         '${status.budget.carryOverAmount > 0 ? ' • +${money.format(status.budget.carryOverAmount)} rollover' : ''}',
@@ -423,9 +450,9 @@ class _CategoryBudgetCard extends StatelessWidget {
                 ),
                 Text(
                   '${status.percentUsed.toStringAsFixed(0)}%',
-                  style: theme.textTheme.labelLarge?.copyWith(
+                  style: AppTheme.tabularStyle(
+                    theme.textTheme.labelLarge,
                     color: statusColor,
-                    fontWeight: FontWeight.bold,
                   ),
                 ),
                 IconButton(
@@ -434,8 +461,7 @@ class _CategoryBudgetCard extends StatelessWidget {
                   onPressed: onEdit,
                 ),
                 IconButton(
-                  icon: const Icon(Icons.delete_outline,
-                      size: 19, color: Colors.red),
+                  icon: Icon(Icons.delete_outline, size: 19, color: fin.negative),
                   tooltip: 'Delete budget',
                   onPressed: onDelete,
                 ),
@@ -443,11 +469,11 @@ class _CategoryBudgetCard extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             ClipRRect(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(tokens.radiusSm),
               child: LinearProgressIndicator(
                 value: progress,
                 minHeight: 8,
-                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                backgroundColor: theme.colorScheme.surfaceContainerHigh,
                 color: statusColor,
               ),
             ),
@@ -457,15 +483,15 @@ class _CategoryBudgetCard extends StatelessWidget {
               children: [
                 Text(
                   '${money.format(status.spent)} / ${money.format(status.effectiveLimit)}',
-                  style: theme.textTheme.bodySmall,
+                  style: AppTheme.tabularStyle(theme.textTheme.bodySmall),
                 ),
                 Text(
                   status.isOverBudget
                       ? 'Over by ${money.format(status.remaining.abs())}'
                       : '${money.format(status.remaining)} left',
-                  style: theme.textTheme.labelSmall?.copyWith(
+                  style: AppTheme.tabularStyle(
+                    theme.textTheme.labelSmall,
                     color: statusColor,
-                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -572,102 +598,107 @@ class _BudgetEditorSheetState extends State<_BudgetEditorSheet> {
     final theme = Theme.of(context);
     return Padding(
       padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+        bottom: MediaQuery.viewInsetsOf(context).bottom,
       ),
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                widget.existing == null ? 'Set Budget Limit' : 'Edit Budget',
-                style: theme.textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<int?>(
-                initialValue: _categoryId,
-                decoration: const InputDecoration(
-                  labelText: 'Applies To',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem<int?>(
-                    value: null,
-                    child: Text('Overall Monthly Budget'),
-                  ),
-                  ...widget.categories.map(
-                    (c) => DropdownMenuItem<int?>(
-                      value: c.id,
-                      child: Text(c.name),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      widget.existing == null ? 'Set Budget Limit' : 'Edit Budget',
+                      style: theme.textTheme.titleLarge,
                     ),
-                  ),
-                ],
-                onChanged: widget.existing != null
-                    ? null
-                    : (val) => setState(() => _categoryId = val),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _limitController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  labelText: 'Budget Limit',
-                  prefixText: '${widget.currencySymbol} ',
-                  border: const OutlineInputBorder(),
-                ),
-                validator: (v) {
-                  final parsed = double.tryParse(
-                    (v ?? '').replaceAll(RegExp(r'[^0-9.]'), ''),
-                  );
-                  if (parsed == null || parsed <= 0) {
-                    return 'Enter a positive limit';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<BudgetPeriod>(
-                initialValue: _period,
-                decoration: const InputDecoration(
-                  labelText: 'Budget Period',
-                  border: OutlineInputBorder(),
-                ),
-                items: BudgetPeriod.values
-                    .map(
-                      (p) => DropdownMenuItem(
-                        value: p,
-                        child: Text(_periodLabel(p)),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<int?>(
+                      initialValue: _categoryId,
+                      decoration: const InputDecoration(labelText: 'Applies To'),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('Overall Monthly Budget'),
+                        ),
+                        ...widget.categories.map(
+                          (c) => DropdownMenuItem<int?>(
+                            value: c.id,
+                            child: Text(c.name),
+                          ),
+                        ),
+                      ],
+                      onChanged: widget.existing != null
+                          ? null
+                          : (val) => setState(() => _categoryId = val),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _limitController,
+                      autofocus: true,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onTapOutside: (_) =>
+                          FocusManager.instance.primaryFocus?.unfocus(),
+                      decoration: InputDecoration(
+                        labelText: 'Budget Limit *',
+                        prefixText: '${widget.currencySymbol} ',
                       ),
-                    )
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => _period = val);
-                },
+                      validator: (v) {
+                        final parsed = double.tryParse(
+                          (v ?? '').replaceAll(RegExp(r'[^0-9.]'), ''),
+                        );
+                        if (parsed == null || parsed <= 0) {
+                          return 'Enter a positive limit';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<BudgetPeriod>(
+                      initialValue: _period,
+                      decoration:
+                          const InputDecoration(labelText: 'Budget Period'),
+                      items: BudgetPeriod.values
+                          .map(
+                            (p) => DropdownMenuItem(
+                              value: p,
+                              child: Text(_periodLabel(p)),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) setState(() => _period = val);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    AdaptiveSwitchTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: 'Rollover unused budget',
+                      subtitle: 'Carry unspent balance into the next period',
+                      value: _rollover,
+                      onChanged: (v) => setState(() => _rollover = v),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Rollover unused budget'),
-                subtitle: const Text(
-                    'Carry unspent balance into the next period'),
-                value: _rollover,
-                onChanged: (v) => setState(() => _rollover = v),
-              ),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: _saving ? null : _submit,
-                child: const Text('Save Budget'),
-              ),
-            ],
+            ),
           ),
-        ),
+          SafeArea(
+            top: false,
+            minimum: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            child: AdaptiveButton(
+              expanded: true,
+              onPressed: _saving ? null : _submit,
+              label: 'Save Budget',
+            ),
+          ),
+        ],
       ),
     );
   }

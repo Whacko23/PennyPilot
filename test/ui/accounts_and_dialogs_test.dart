@@ -783,7 +783,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Budgets & Category Limits'), findsOneWidget);
+    expect(find.text('Budgets & Limits'), findsOneWidget);
     expect(find.text('Groceries'), findsOneWidget);
     expect(find.text('88%'), findsOneWidget);
 
@@ -890,6 +890,7 @@ void main() {
           walletTapServiceProvider.overrideWith((_) => walletService),
         ],
         child: MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.iOS),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: const WalletTapSetupScreen(),
@@ -898,7 +899,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Apple Pay & Google Wallet Popups'), findsOneWidget);
+    expect(find.text('Apple Pay Popups'), findsOneWidget);
     expect(find.text('Test Tap Popup'), findsOneWidget);
     expect(find.text('Apple Pay (iOS Shortcuts Automation)'), findsOneWidget);
     await tester.tap(find.text('Test Tap Popup'));

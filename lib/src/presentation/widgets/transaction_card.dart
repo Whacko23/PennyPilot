@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/widgets/amount_display.dart';
 import 'package:pennypilot/src/presentation/widgets/confidence_badge.dart';
 import 'package:pennypilot/src/services/product_grouping_service.dart';
-import 'package:intl/intl.dart';
 
-/// Enhanced transaction card with confidence indicators and line items
+/// Ledger transaction row card using AppTokens and FinancialColors.
 class TransactionCard extends StatefulWidget {
   final TransactionModel transaction;
   final VoidCallback? onTap;
@@ -14,6 +15,7 @@ class TransactionCard extends StatefulWidget {
   final bool expandable;
   final bool isReconciled;
   final List<ReceiptLineItemModel> lineItems;
+  final EdgeInsetsGeometry? margin;
 
   const TransactionCard({
     super.key,
@@ -23,6 +25,7 @@ class TransactionCard extends StatefulWidget {
     this.expandable = true,
     this.isReconciled = false,
     this.lineItems = const [],
+    this.margin,
   });
 
   @override
@@ -39,12 +42,12 @@ class _TransactionCardState extends State<TransactionCard>
   void initState() {
     super.initState();
     _animationController = AnimationController(
-      duration: const Duration(milliseconds: 200),
+      duration: AppMotion.fast,
       vsync: this,
     );
     _expandAnimation = CurvedAnimation(
       parent: _animationController,
-      curve: Curves.easeInOut,
+      curve: AppMotion.easeOut,
     );
   }
 
@@ -68,95 +71,94 @@ class _TransactionCardState extends State<TransactionCard>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final dateFormat = DateFormat('MMM d, y');
     final isIncome = widget.transaction.kind == TransactionKind.income;
     final isTransfer = widget.transaction.kind == TransactionKind.transfer;
+    final radius = BorderRadius.circular(tokens.radiusCard);
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      margin:
+          widget.margin ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: theme.shadowColor.withValues(alpha: 0.05),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
-        border: Border.all(
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.1)),
+        color: fin.surfaceCard,
+        borderRadius: radius,
+        border: Border.all(color: fin.hairlineBorder),
       ),
       child: Material(
         color: Colors.transparent,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: widget.onTap ??
               (widget.expandable && widget.transaction.hasLineItems
                   ? _toggleExpanded
                   : null),
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: radius,
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    _buildMerchantIcon(theme),
-                    const SizedBox(width: 16),
+                    _buildMerchantIcon(theme, tokens),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             widget.transaction.merchantName,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: -0.5,
-                            ),
+                            style: theme.textTheme.titleSmall,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 2),
-                          Row(
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 2,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
                                 dateFormat.format(widget.transaction.date),
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant
-                                      .withValues(alpha: 0.7),
+                                  color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ),
-                              if (widget.isReconciled) ...[
-                                const SizedBox(width: 8),
+                              if (widget.isReconciled)
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 6, vertical: 1),
+                                    horizontal: 6,
+                                    vertical: 1,
+                                  ),
                                   decoration: BoxDecoration(
-                                    color: Colors.green.withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(6),
+                                    color: fin.positiveContainer,
+                                    borderRadius:
+                                        BorderRadius.circular(tokens.radiusSm),
                                   ),
                                   child: Text(
                                     'Linked',
                                     style: theme.textTheme.labelSmall?.copyWith(
-                                      color: Colors.green.shade800,
+                                      color: fin.onPositiveContainer,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ),
-                              ],
                             ],
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(width: 12),
-                    _buildAmountSection(theme, isIncome, isTransfer),
+                    _buildAmountSection(theme, fin, isIncome, isTransfer),
                   ],
                 ),
-                if (widget.lineItems.isNotEmpty) _buildLineItemPreview(theme),
+                if (widget.lineItems.isNotEmpty)
+                  _buildLineItemPreview(theme, tokens),
                 if (widget.expandable && widget.transaction.hasLineItems)
-                  _buildExpandableSection(theme),
+                  _buildExpandableSection(theme, tokens, fin),
                 if (widget.expandable && widget.transaction.hasLineItems)
                   _buildExpandIndicator(theme),
               ],
@@ -167,47 +169,46 @@ class _TransactionCardState extends State<TransactionCard>
     );
   }
 
-  Widget _buildMerchantIcon(ThemeData theme) {
-    // Generate a consistent color based on merchant name
-    final colorSeed = widget.transaction.merchantName.hashCode;
-    final baseColor = HSLColor.fromAHSL(
-      1.0,
-      colorSeed % 360.0,
-      0.45, // Saturation
-      0.80, // Lightness (Pastel)
-    ).toColor();
-
-    final iconColor = HSLColor.fromAHSL(
-      1.0,
-      colorSeed % 360.0,
-      0.8, // Higher saturation
-      0.30, // Darker for icon
-    ).toColor();
+  Widget _buildMerchantIcon(ThemeData theme, AppTokens tokens) {
+    final isDark = theme.brightness == Brightness.dark;
+    final hue = (widget.transaction.merchantName.hashCode.abs() % 360).toDouble();
+    final bgColor =
+        HSLColor.fromAHSL(1.0, hue, isDark ? 0.35 : 0.45, isDark ? 0.22 : 0.92)
+            .toColor();
+    final fgColor =
+        HSLColor.fromAHSL(1.0, hue, isDark ? 0.70 : 0.65, isDark ? 0.78 : 0.28)
+            .toColor();
 
     return Container(
-      width: 48,
-      height: 48,
+      width: 44,
+      height: 44,
       decoration: BoxDecoration(
-        color: baseColor.withValues(alpha: 0.2), // Semi-transparent pastel
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: baseColor.withValues(alpha: 0.4)),
+        color: bgColor,
+        borderRadius: BorderRadius.circular(tokens.radiusControl),
       ),
       child: Icon(
         _getMerchantIcon(),
-        color: iconColor,
-        size: 22,
+        color: fgColor,
+        size: 20,
       ),
     );
   }
 
   Widget _buildAmountSection(
     ThemeData theme,
+    FinancialColors fin,
     bool isIncome,
     bool isTransfer,
   ) {
     final signedAmount = isTransfer
         ? widget.transaction.amount
         : widget.transaction.amount * (isIncome ? 1 : -1);
+    final amountColor = isTransfer
+        ? fin.transfer
+        : isIncome
+            ? fin.positive
+            : theme.colorScheme.onSurface;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -215,13 +216,9 @@ class _TransactionCardState extends State<TransactionCard>
           amount: signedAmount,
           currency: widget.transaction.currency,
           showSign: !isTransfer,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: isTransfer
-                ? theme.colorScheme.primary
-                : isIncome
-                    ? Colors.green.shade600
-                    : theme.colorScheme.onSurface,
+          style: AppTheme.tabularStyle(
+            theme.textTheme.titleMedium,
+            color: amountColor,
           ),
         ),
         if (widget.showConfidence)
@@ -236,7 +233,7 @@ class _TransactionCardState extends State<TransactionCard>
     );
   }
 
-  Widget _buildLineItemPreview(ThemeData theme) {
+  Widget _buildLineItemPreview(ThemeData theme, AppTokens tokens) {
     final previewItems = widget.lineItems
         .where((li) =>
             li.type == LineItemType.item &&
@@ -257,7 +254,7 @@ class _TransactionCardState extends State<TransactionCard>
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: theme.colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
         ),
         child: Row(
           children: [
@@ -285,21 +282,22 @@ class _TransactionCardState extends State<TransactionCard>
     );
   }
 
-  Widget _buildExpandableSection(ThemeData theme) {
+  Widget _buildExpandableSection(
+    ThemeData theme,
+    AppTokens tokens,
+    FinancialColors fin,
+  ) {
     return SizeTransition(
       sizeFactor: _expandAnimation,
       child: Column(
         children: [
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color:
-                  theme.colorScheme.surfaceContainerLow.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                  color:
-                      theme.colorScheme.outlineVariant.withValues(alpha: 0.1)),
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(tokens.radiusControl),
+              border: Border.all(color: fin.hairlineBorder),
             ),
             child: Column(
               children: [
@@ -313,24 +311,41 @@ class _TransactionCardState extends State<TransactionCard>
                             context,
                             li.description,
                             li.amount,
+                            fin,
                           )),
                   const Divider(height: 12),
                 ],
                 if (widget.transaction.subtotalAmount != null)
                   _buildBreakdownRow(
-                      context, 'Subtotal', widget.transaction.subtotalAmount!),
+                    context,
+                    'Subtotal',
+                    widget.transaction.subtotalAmount!,
+                    fin,
+                  ),
                 if (widget.transaction.taxAmount != null)
                   _buildBreakdownRow(
-                      context, 'Tax', widget.transaction.taxAmount!),
+                    context,
+                    'Tax',
+                    widget.transaction.taxAmount!,
+                    fin,
+                  ),
                 if (widget.transaction.discountAmount != null)
                   _buildBreakdownRow(
-                      context, 'Discount', -widget.transaction.discountAmount!,
-                      isDiscount: true),
+                    context,
+                    'Discount',
+                    -widget.transaction.discountAmount!,
+                    fin,
+                    isDiscount: true,
+                  ),
                 if (widget.transaction.tipAmount != null)
                   _buildBreakdownRow(
-                      context, 'Tip', widget.transaction.tipAmount!),
+                    context,
+                    'Tip',
+                    widget.transaction.tipAmount!,
+                    fin,
+                  ),
                 const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8.0),
+                  padding: EdgeInsets.symmetric(vertical: 6),
                   child: Divider(height: 1),
                 ),
                 Row(
@@ -340,15 +355,13 @@ class _TransactionCardState extends State<TransactionCard>
                     AmountDisplay(
                       amount: widget.transaction.amount,
                       currency: widget.transaction.currency,
-                      style: theme.textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.bold),
+                      style: AppTheme.tabularStyle(theme.textTheme.titleSmall),
                     ),
                   ],
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 8),
         ],
       ),
     );
@@ -361,7 +374,7 @@ class _TransactionCardState extends State<TransactionCard>
         child: Icon(
           Icons.keyboard_arrow_down_rounded,
           size: 20,
-          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+          color: theme.colorScheme.onSurfaceVariant,
         ),
       ),
     );
@@ -370,7 +383,8 @@ class _TransactionCardState extends State<TransactionCard>
   Widget _buildBreakdownRow(
     BuildContext context,
     String label,
-    double amount, {
+    double amount,
+    FinancialColors fin, {
     bool isDiscount = false,
   }) {
     final theme = Theme.of(context);
@@ -380,19 +394,22 @@ class _TransactionCardState extends State<TransactionCard>
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          Expanded(
+            child: Text(
+              label,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
+          const SizedBox(width: 8),
           AmountDisplay(
             amount: amount,
             currency: widget.transaction.currency,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: isDiscount
-                  ? theme.colorScheme.tertiary
-                  : theme.colorScheme.onSurface,
+            style: AppTheme.tabularStyle(
+              theme.textTheme.bodyMedium,
+              color: isDiscount ? fin.positive : theme.colorScheme.onSurface,
             ),
             showSign: isDiscount,
           ),
@@ -405,25 +422,32 @@ class _TransactionCardState extends State<TransactionCard>
     if (widget.transaction.kind == TransactionKind.transfer) {
       return Icons.swap_horiz;
     }
+    if (widget.transaction.kind == TransactionKind.income) {
+      return Icons.south_west_rounded;
+    }
     final merchant = widget.transaction.merchantName.toLowerCase();
 
-    if (merchant.contains('amazon')) return Icons.shopping_bag;
-    if (merchant.contains('netflix')) return Icons.movie;
-    if (merchant.contains('spotify')) return Icons.music_note;
-    if (merchant.contains('uber')) return Icons.local_taxi;
-    if (merchant.contains('starbucks') || merchant.contains('coffee')) {
-      return Icons.local_cafe;
+    if (merchant.contains('amazon')) return Icons.shopping_bag_outlined;
+    if (merchant.contains('netflix')) return Icons.movie_outlined;
+    if (merchant.contains('spotify')) return Icons.music_note_outlined;
+    if (merchant.contains('uber')) return Icons.local_taxi_outlined;
+    if (merchant.contains('starbucks') ||
+        merchant.contains('coffee') ||
+        merchant.contains('cafe')) {
+      return Icons.local_cafe_outlined;
     }
-    if (merchant.contains('restaurant') || merchant.contains('food')) {
-      return Icons.restaurant;
+    if (merchant.contains('restaurant') ||
+        merchant.contains('food') ||
+        merchant.contains('chipotle')) {
+      return Icons.restaurant_outlined;
     }
     if (merchant.contains('gas') || merchant.contains('fuel')) {
-      return Icons.local_gas_station;
+      return Icons.local_gas_station_outlined;
     }
     if (merchant.contains('grocery') || merchant.contains('market')) {
-      return Icons.shopping_cart;
+      return Icons.shopping_cart_outlined;
     }
 
-    return Icons.receipt_long;
+    return Icons.receipt_long_outlined;
   }
 }

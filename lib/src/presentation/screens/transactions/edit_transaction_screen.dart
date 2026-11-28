@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
+import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/providers/transaction_provider.dart';
-import 'package:intl/intl.dart';
-import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 
 class EditTransactionScreen extends ConsumerStatefulWidget {
   final TransactionModel transaction;
@@ -63,7 +66,7 @@ class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
   }
 
   Future<void> _selectDate() async {
-    final picked = await showDatePicker(
+    final picked = await AdaptiveDatePicker.show(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2000),
@@ -82,12 +85,9 @@ class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
       return;
     }
 
-    setState(() {
-      _isSaving = true;
-    });
+    setState(() => _isSaving = true);
 
     try {
-      // Create updated transaction
       final parsedAmount = double.parse(
         _amountController.text.trim().replaceAll(RegExp(r'[^0-9.]'), ''),
       );
@@ -109,35 +109,29 @@ class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
         ..manualEditTimestamp = DateTime.now()
         ..updatedAt = DateTime.now();
 
-      // Save via repository
       await ref
           .read(transactionRepositoryProvider)
           .updateTransaction(updatedTransaction);
 
       if (mounted) {
-        Navigator.of(context).pop(true); // Return true to indicate success
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Transaction updated successfully'),
-            backgroundColor: Colors.green,
-          ),
-        );
+        AppMotion.hapticMedium();
+        Navigator.of(context).pop(true);
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text('Transaction updated successfully')),
+          );
       }
     } catch (e) {
       debugPrint('Action fail: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Fixed-safe: $e'),
-            backgroundColor: Colors.red,
-          ),
+          SnackBar(content: Text('Could not update entry: $e')),
         );
       }
     } finally {
       if (mounted) {
-        setState(() {
-          _isSaving = false;
-        });
+        setState(() => _isSaving = false);
       }
     }
   }
@@ -145,21 +139,22 @@ class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
     final dateFormat = DateFormat('EEEE, MMMM d, y');
+    final localAccounts = ref.watch(accountsDebtServiceProvider).getAccounts();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Edit Transaction'),
+      appBar: AdaptiveAppBar(
+        title: 'Edit Transaction',
         actions: [
           if (_isSaving)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(16.0),
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+            const Padding(
+              padding: EdgeInsets.all(14),
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator.adaptive(strokeWidth: 2),
               ),
             )
           else
@@ -172,327 +167,250 @@ class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
       ),
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: Column(
           children: [
-            // Manual Edit Warning
-            Card(
-              color: theme.colorScheme.tertiaryContainer,
-              child: Padding(
+            Expanded(
+              child: ListView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.edit,
-                      color: theme.colorScheme.onTertiaryContainer,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Manual edits will override email-extracted data',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onTertiaryContainer,
+                children: [
+                  SurfaceCard(
+                    backgroundColor: fin.warningContainer,
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit_outlined,
+                            color: fin.onWarningContainer, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Manual edits override imported statement or receipt text.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: fin.onWarningContainer,
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Merchant Name
-            TextFormField(
-              controller: _merchantController,
-              decoration: const InputDecoration(
-                labelText: 'Merchant Name',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.store),
-              ),
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Please enter a merchant name';
-                }
-                return null;
-              },
-            ),
-
-            const SizedBox(height: 16),
-
-            // Amount
-            TextFormField(
-              controller: _amountController,
-              decoration: InputDecoration(
-                labelText: 'Amount',
-                border: const OutlineInputBorder(),
-                prefixText:
-                    '${CurrencyInfo.getSymbol(widget.transaction.currency)} ',
-                prefixIcon: const Icon(Icons.payments),
-                suffix: Text(widget.transaction.currency),
-              ),
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
-              ],
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Please enter an amount';
-                }
-                final amount = double.tryParse(value);
-                if (amount == null || amount <= 0) {
-                  return 'Please enter a valid amount';
-                }
-                return null;
-              },
-            ),
-
-            const SizedBox(height: 16),
-
-            // Date
-            InkWell(
-              onTap: _selectDate,
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Date',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.calendar_today),
-                ),
-                child: Text(dateFormat.format(_selectedDate)),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Category
-            DropdownButtonFormField<String>(
-              initialValue: _selectedCategory,
-              decoration: const InputDecoration(
-                labelText: 'Category',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.category),
-              ),
-              items: () {
-                // Predefined categories
-                final categories = [
-                  'Uncategorized',
-                  'Food & Dining',
-                  'Shopping',
-                  'Transportation',
-                  'Entertainment',
-                  'Bills & Utilities',
-                  'Healthcare',
-                  'Travel',
-                  'Other',
-                ];
-
-                // Add the current category if it's not in the list
-                if (!categories.contains(_selectedCategory)) {
-                  categories.add(_selectedCategory);
-                }
-
-                return categories.map((category) {
-                  return DropdownMenuItem(
-                    value: category,
-                    child: Text(category),
-                  );
-                }).toList();
-              }(),
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() {
-                    _selectedCategory = value;
-                  });
-                }
-              },
-            ),
-
-            const SizedBox(height: 16),
-
-            // Transaction Type
-            DropdownButtonFormField<TransactionKind>(
-              initialValue: _transactionKind,
-              decoration: const InputDecoration(
-                labelText: 'Type',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.swap_vert),
-              ),
-              items: TransactionKind.values.map((kind) {
-                return DropdownMenuItem(
-                  value: kind,
-                  child: Row(
-                    children: [
-                      Icon(
-                        kind == TransactionKind.income
-                            ? Icons.arrow_downward
-                            : kind == TransactionKind.transfer
-                                ? Icons.swap_horiz
-                                : Icons.arrow_upward,
-                        size: 16,
-                        color: kind == TransactionKind.income
-                            ? Colors.green
-                            : kind == TransactionKind.transfer
-                                ? theme.colorScheme.primary
-                                : Colors.red,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(kind.name[0].toUpperCase() + kind.name.substring(1)),
+                  ),
+                  const SizedBox(height: 18),
+                  AdaptiveSegmentedControl<TransactionKind>(
+                    values: TransactionKind.values,
+                    labels: const {
+                      TransactionKind.expense: 'Expense',
+                      TransactionKind.income: 'Income',
+                      TransactionKind.transfer: 'Transfer',
+                    },
+                    selected: _transactionKind,
+                    onChanged: (v) => setState(() => _transactionKind = v),
+                  ),
+                  const SizedBox(height: 16),
+                  AdaptiveTextField(
+                    controller: _merchantController,
+                    label: 'Merchant Name *',
+                    prefixIcon: const Icon(Icons.store_outlined),
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Please enter a merchant name';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _amountController,
+                    onTapOutside: (_) =>
+                        FocusManager.instance.primaryFocus?.unfocus(),
+                    style: AppTheme.tabularStyle(theme.textTheme.titleLarge),
+                    decoration: InputDecoration(
+                      labelText: 'Amount *',
+                      prefixText:
+                          '${CurrencyInfo.getSymbol(widget.transaction.currency)} ',
+                      prefixIcon: const Icon(Icons.payments_outlined),
+                      suffixText: widget.transaction.currency,
+                    ),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(
+                          RegExp(r'^\d+\.?\d{0,2}')),
                     ],
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Please enter an amount';
+                      }
+                      final amount = double.tryParse(value);
+                      if (amount == null || amount <= 0) {
+                        return 'Please enter a valid amount';
+                      }
+                      return null;
+                    },
                   ),
-                );
-              }).toList(),
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() {
-                    _transactionKind = value;
-                  });
-                }
-              },
-            ),
-            if (ref.watch(accountsDebtServiceProvider).getAccounts().isNotEmpty) ...[
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String?>(
-                initialValue: ref
-                        .watch(accountsDebtServiceProvider)
-                        .getAccounts()
-                        .any((a) => a.id == _accountId)
-                    ? _accountId
-                    : null,
-                decoration: InputDecoration(
-                  labelText: _transactionKind == TransactionKind.transfer
-                      ? 'From Local Account'
-                      : 'Local Account (Optional)',
-                  border: const OutlineInputBorder(),
-                  prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
-                ),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('None / Unassigned'),
-                  ),
-                  ...ref
-                      .watch(accountsDebtServiceProvider)
-                      .getAccounts()
-                      .map(
-                        (a) => DropdownMenuItem<String?>(
-                          value: a.id,
-                          child: Text(a.displayLabel),
-                        ),
+                  const SizedBox(height: 14),
+                  InkWell(
+                    onTap: _selectDate,
+                    borderRadius: BorderRadius.circular(tokens.radiusControl),
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Date',
+                        prefixIcon: Icon(Icons.calendar_today_outlined),
                       ),
-                ],
-                onChanged: (v) => setState(() => _accountId = v),
-              ),
-              if (_transactionKind == TransactionKind.transfer) ...[
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String?>(
-                  initialValue: ref
-                          .watch(accountsDebtServiceProvider)
-                          .getAccounts()
-                          .any((a) => a.id == _toAccountId)
-                      ? _toAccountId
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'To Local Account / Debt Card',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.credit_card_outlined),
-                  ),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('None / Unassigned'),
+                      child: Text(dateFormat.format(_selectedDate)),
                     ),
-                    ...ref
-                        .watch(accountsDebtServiceProvider)
-                        .getAccounts()
-                        .map(
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedCategory,
+                    decoration: const InputDecoration(
+                      labelText: 'Category',
+                      prefixIcon: Icon(Icons.category_outlined),
+                    ),
+                    items: () {
+                      final categories = [
+                        'Uncategorized',
+                        'Food & Dining',
+                        'Shopping',
+                        'Transportation',
+                        'Entertainment',
+                        'Bills & Utilities',
+                        'Healthcare',
+                        'Housing',
+                        'Travel',
+                        'Account Transfer',
+                        'Other',
+                      ];
+                      if (!categories.contains(_selectedCategory)) {
+                        categories.add(_selectedCategory);
+                      }
+                      return categories
+                          .map((category) => DropdownMenuItem(
+                                value: category,
+                                child: Text(category),
+                              ))
+                          .toList();
+                    }(),
+                    onChanged: (value) {
+                      if (value != null) {
+                        setState(() => _selectedCategory = value);
+                      }
+                    },
+                  ),
+                  if (localAccounts.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<String?>(
+                      initialValue:
+                          localAccounts.any((a) => a.id == _accountId)
+                              ? _accountId
+                              : null,
+                      decoration: InputDecoration(
+                        labelText: _transactionKind == TransactionKind.transfer
+                            ? 'From Local Account'
+                            : 'Local Account (Optional)',
+                        prefixIcon:
+                            const Icon(Icons.account_balance_wallet_outlined),
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('None / Unassigned'),
+                        ),
+                        ...localAccounts.map(
                           (a) => DropdownMenuItem<String?>(
                             value: a.id,
                             child: Text(a.displayLabel),
                           ),
                         ),
-                  ],
-                  onChanged: (v) => setState(() => _toAccountId = v),
-                ),
-              ],
-            ],
-
-            const SizedBox(height: 24),
-
-            // Recurring Switch
-            SwitchListTile(
-              title: const Text('Recurring Transaction'),
-              subtitle: const Text('This transaction repeats regularly'),
-              value: _isRecurring,
-              onChanged: (value) {
-                setState(() {
-                  _isRecurring = value;
-                });
-              },
-              secondary: const Icon(Icons.repeat),
-            ),
-
-            // Subscription Switch
-            SwitchListTile(
-              title: const Text('Subscription'),
-              subtitle: const Text('This is a subscription service'),
-              value: _isSubscription,
-              onChanged: (value) {
-                setState(() {
-                  _isSubscription = value;
-                });
-              },
-              secondary: const Icon(Icons.subscriptions),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Notes
-            TextFormField(
-              controller: _notesController,
-              decoration: const InputDecoration(
-                labelText: 'Notes (Optional)',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.note),
-                alignLabelWithHint: true,
-              ),
-              maxLines: 3,
-              textCapitalization: TextCapitalization.sentences,
-            ),
-
-            const SizedBox(height: 32),
-
-            // Save Button
-            FilledButton.icon(
-              onPressed: _isSaving ? null : _saveTransaction,
-              icon: _isSaving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
+                      ],
+                      onChanged: (v) => setState(() => _accountId = v),
+                    ),
+                    if (_transactionKind == TransactionKind.transfer) ...[
+                      const SizedBox(height: 14),
+                      DropdownButtonFormField<String?>(
+                        initialValue:
+                            localAccounts.any((a) => a.id == _toAccountId)
+                                ? _toAccountId
+                                : null,
+                        decoration: const InputDecoration(
+                          labelText: 'To Local Account / Debt Card',
+                          prefixIcon: Icon(Icons.credit_card_outlined),
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('None / Unassigned'),
+                          ),
+                          ...localAccounts.map(
+                            (a) => DropdownMenuItem<String?>(
+                              value: a.id,
+                              child: Text(a.displayLabel),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) => setState(() => _toAccountId = v),
                       ),
-                    )
-                  : const Icon(Icons.save),
-              label: Text(_isSaving ? 'Saving...' : 'Save Changes'),
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.all(16),
+                    ],
+                  ],
+                  const SizedBox(height: 12),
+                  SurfaceCard(
+                    padding: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        AdaptiveSwitchTile(
+                          leading: const Icon(Icons.repeat),
+                          title: 'Recurring Transaction',
+                          subtitle: 'This entry repeats regularly',
+                          value: _isRecurring,
+                          onChanged: (v) => setState(() => _isRecurring = v),
+                        ),
+                        const Divider(height: 1, indent: 56),
+                        AdaptiveSwitchTile(
+                          leading: const Icon(Icons.event_repeat_outlined),
+                          title: 'Subscription',
+                          subtitle: 'Track as an active subscription',
+                          value: _isSubscription,
+                          onChanged: (v) => setState(() => _isSubscription = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  AdaptiveTextField(
+                    controller: _notesController,
+                    label: 'Notes (Optional)',
+                    prefixIcon: const Icon(Icons.notes_outlined),
+                    maxLines: 3,
+                    textCapitalization: TextCapitalization.sentences,
+                  ),
+                ],
               ),
             ),
-
-            const SizedBox(height: 16),
-
-            // Cancel Button
-            OutlinedButton(
-              onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.all(16),
+            SafeArea(
+              top: false,
+              minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: AdaptiveButton(
+                      variant: AdaptiveButtonVariant.outlined,
+                      onPressed:
+                          _isSaving ? null : () => Navigator.of(context).pop(),
+                      label: 'Cancel',
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: AdaptiveButton(
+                      onPressed: _isSaving ? null : _saveTransaction,
+                      icon: Icons.save_outlined,
+                      label: _isSaving ? 'Saving...' : 'Save Changes',
+                    ),
+                  ),
+                ],
               ),
-              child: const Text('Cancel'),
             ),
-
-            const SizedBox(height: 32),
           ],
         ),
       ),

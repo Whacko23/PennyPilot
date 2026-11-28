@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pennypilot/src/core/theme/app_theme.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
 import 'package:pennypilot/src/presentation/providers/navigation_provider.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/add_transaction_sheet.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 
 class PennyPilotApp extends ConsumerStatefulWidget {
   const PennyPilotApp({super.key});
@@ -106,13 +108,15 @@ class _PennyPilotAppState extends ConsumerState<PennyPilotApp> {
       }
       if (ctx.mounted) {
         final sym = CurrencyInfo.getSymbol(baseCurrency);
-        ScaffoldMessenger.of(ctx).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Logged $sym${payload.amount!.toStringAsFixed(2)} at $normalizedMerchant (${payload.sourceDisplayLabel})',
+        ScaffoldMessenger.of(ctx)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'Logged $sym${payload.amount!.toStringAsFixed(2)} at $normalizedMerchant (${payload.sourceDisplayLabel})',
+              ),
             ),
-          ),
-        );
+          );
       }
       if (walletService.hasPending) {
         await _processPendingWalletTap();
@@ -123,10 +127,8 @@ class _PennyPilotAppState extends ConsumerState<PennyPilotApp> {
     if (!ctx.mounted) return;
     _showingPopup = true;
     try {
-      await showModalBottomSheet<void>(
+      await AdaptiveSheet.show<void>(
         context: ctx,
-        isScrollControlled: true,
-        useSafeArea: true,
         builder: (_) => AddTransactionSheet(
           initialAmount: payload.amount,
           initialMerchant: normalizedMerchant,
@@ -180,14 +182,31 @@ class _PennyPilotAppState extends ConsumerState<PennyPilotApp> {
 
     return DynamicColorBuilder(
       builder: (ColorScheme? lightDynamic, ColorScheme? darkDynamic) {
+        final lightTheme = AppTheme.lightTheme(lightDynamic);
+        final darkTheme =
+            AppTheme.darkTheme(darkDynamic, isOled: themeState.isOledMode);
+
         return MaterialApp.router(
           title: 'PennyPilot',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.lightTheme(lightDynamic),
-          darkTheme:
-              AppTheme.darkTheme(darkDynamic, isOled: themeState.isOledMode),
+          theme: lightTheme,
+          darkTheme: darkTheme,
           themeMode: themeState.mode,
           routerConfig: router,
+          builder: (context, child) {
+            final theme = Theme.of(context);
+            final widgetChild = child ?? const SizedBox.shrink();
+            if (AppTheme.isCupertinoPlatform(context)) {
+              return CupertinoTheme(
+                data: AppTheme.cupertinoTheme(
+                  theme.colorScheme,
+                  theme.brightness,
+                ),
+                child: widgetChild,
+              );
+            }
+            return widgetChild;
+          },
           localizationsDelegates: const [
             AppLocalizations.delegate,
             GlobalMaterialLocalizations.delegate,

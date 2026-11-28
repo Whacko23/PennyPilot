@@ -1,14 +1,17 @@
-import 'package:isar/isar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:isar/isar.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
+import 'package:pennypilot/src/data/models/email_sender_preference_model.dart';
+import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/providers/database_provider.dart';
 import 'package:pennypilot/src/presentation/providers/email_provider.dart';
-import 'package:pennypilot/src/data/models/email_sender_preference_model.dart';
-import 'package:pennypilot/src/data/models/transaction_model.dart';
-import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
 import 'package:pennypilot/src/presentation/screens/auth/connect_email_screen.dart';
-import 'package:intl/intl.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
+import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 
 // Email sender preferences provider
 final emailSenderPreferencesProvider =
@@ -36,12 +39,21 @@ class _EmailScannerControlsScreenState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final isApple = AppTheme.isCupertinoPlatform(context);
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
     final sendersAsync = ref.watch(emailSenderPreferencesProvider);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Email Scanner Controls'),
+    return AdaptiveScaffold(
+      appBar: AdaptiveAppBar(
+        title: 'Email Scanner Controls',
         actions: [
+          if (isApple)
+            IconButton(
+              icon: const Icon(Icons.preview_outlined),
+              onPressed: () => _showDryRunDialog(context),
+              tooltip: 'Dry Run Preview',
+            ),
           IconButton(
             icon: const Icon(Icons.help_outline),
             onPressed: () => _showHelpDialog(context),
@@ -57,16 +69,17 @@ class _EmailScannerControlsScreenState
               title: 'No Email Senders Yet',
               message:
                   'Connect your email account to start scanning for receipts',
-              action: FilledButton.icon(
+              action: AdaptiveButton(
                 onPressed: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute(
+                    AdaptiveScaffold.pageRoute(
+                      context,
                       builder: (context) => const ConnectEmailScreen(),
                     ),
                   );
                 },
-                icon: const Icon(Icons.email),
-                label: const Text('Connect Email'),
+                icon: Icons.email_outlined,
+                label: 'Connect Email',
               ),
             );
           }
@@ -79,75 +92,71 @@ class _EmailScannerControlsScreenState
 
           return Column(
             children: [
-              // Summary Card
-              Container(
-                margin: const EdgeInsets.all(16),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      theme.colorScheme.primaryContainer,
-                      theme.colorScheme.secondaryContainer,
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  tokens.spaceMd,
+                  tokens.spaceMd,
+                  tokens.spaceMd,
+                  tokens.spaceSm,
+                ),
+                child: SurfaceCard(
+                  backgroundColor: theme.colorScheme.surfaceContainerLow,
+                  padding: EdgeInsets.all(tokens.spaceMd),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _buildSummaryItem(
+                        context,
+                        'Total Senders',
+                        senders.length.toString(),
+                        Icons.email_outlined,
+                      ),
+                      Container(
+                        width: 1,
+                        height: 36,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      _buildSummaryItem(
+                        context,
+                        'Enabled',
+                        senders.where((s) => s.scanEnabled).length.toString(),
+                        Icons.check_circle_outline,
+                      ),
+                      Container(
+                        width: 1,
+                        height: 36,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      _buildSummaryItem(
+                        context,
+                        'Merchants',
+                        senders
+                            .where((s) => s.isRecognizedMerchant)
+                            .length
+                            .toString(),
+                        Icons.store_outlined,
+                      ),
                     ],
                   ),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _buildSummaryItem(
-                      context,
-                      'Total Senders',
-                      senders.length.toString(),
-                      Icons.email,
-                    ),
-                    Container(
-                      width: 1,
-                      height: 40,
-                      color: theme.colorScheme.outline.withAlpha(77),
-                    ),
-                    _buildSummaryItem(
-                      context,
-                      'Enabled',
-                      senders.where((s) => s.scanEnabled).length.toString(),
-                      Icons.check_circle,
-                    ),
-                    Container(
-                      width: 1,
-                      height: 40,
-                      color: theme.colorScheme.outline.withAlpha(77),
-                    ),
-                    _buildSummaryItem(
-                      context,
-                      'Merchants',
-                      senders
-                          .where((s) => s.isRecognizedMerchant)
-                          .length
-                          .toString(),
-                      Icons.store,
-                    ),
-                  ],
                 ),
               ),
 
               // Filter Toggle
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: SwitchListTile(
-                  title: const Text('Show Only Enabled'),
+                padding: EdgeInsets.symmetric(horizontal: tokens.spaceSm),
+                child: AdaptiveSwitchTile(
+                  title: 'Show Only Enabled',
                   value: _showOnlyEnabled,
                   onChanged: (value) {
                     setState(() {
                       _showOnlyEnabled = value;
                     });
                   },
-                  secondary: const Icon(Icons.filter_list),
+                  leading: const Icon(Icons.filter_list),
                 ),
               ),
 
-              const Divider(),
+              const Divider(height: 1),
 
               // Senders List
               Expanded(
@@ -156,18 +165,26 @@ class _EmailScannerControlsScreenState
                         icon: Icons.filter_alt_off,
                         title: 'No Enabled Senders',
                         message: 'Enable some senders to see them here',
-                        action: TextButton(
+                        action: AdaptiveButton(
+                          variant: AdaptiveButtonVariant.text,
+                          label: 'Show All',
                           onPressed: () {
                             setState(() {
                               _showOnlyEnabled = false;
                             });
                           },
-                          child: const Text('Show All'),
                         ),
                       )
                     : ListView.builder(
                         itemCount: filteredSenders.length,
-                        padding: const EdgeInsets.only(bottom: 16),
+                        padding: EdgeInsets.fromLTRB(
+                          tokens.spaceMd,
+                          tokens.spaceSm,
+                          tokens.spaceMd,
+                          isApple
+                              ? tokens.spaceLg + bottomSafe
+                              : 96 + bottomSafe,
+                        ),
                         itemBuilder: (context, index) {
                           final sender = filteredSenders[index];
                           return _buildSenderCard(context, sender);
@@ -184,7 +201,7 @@ class _EmailScannerControlsScreenState
           onRetry: () => ref.refresh(emailSenderPreferencesProvider),
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      androidFloatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showDryRunDialog(context),
         icon: const Icon(Icons.preview),
         label: const Text('Dry Run'),
@@ -206,20 +223,19 @@ class _EmailScannerControlsScreenState
         Icon(
           icon,
           size: 20,
-          color: theme.colorScheme.onPrimaryContainer,
+          color: theme.colorScheme.primary,
         ),
         const SizedBox(height: 4),
         Text(
           value,
-          style: theme.textTheme.titleLarge?.copyWith(
-            color: theme.colorScheme.onPrimaryContainer,
+          style: AppTheme.tabularStyle(theme.textTheme.titleLarge).copyWith(
             fontWeight: FontWeight.bold,
           ),
         ),
         Text(
           label,
           style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onPrimaryContainer.withAlpha(204),
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
       ],
@@ -229,120 +245,124 @@ class _EmailScannerControlsScreenState
   Widget _buildSenderCard(
       BuildContext context, EmailSenderPreferenceModel sender) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
     final dateFormat = DateFormat('MMM d, y');
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: ExpansionTile(
-        leading: Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: sender.scanEnabled
-                ? theme.colorScheme.primaryContainer
-                : theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(
-            sender.isRecognizedMerchant ? Icons.store : Icons.email,
-            color: sender.scanEnabled
-                ? theme.colorScheme.onPrimaryContainer
-                : theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        title: Text(
-          sender.senderDisplayName ?? sender.senderEmail,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          sender.senderDomain,
-          style: theme.textTheme.bodySmall,
-        ),
-        trailing: Switch(
-          value: sender.scanEnabled,
-          onChanged: (value) => _toggleSenderScan(sender, value),
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                // Statistics Grid
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildStatBox(
-                        context,
-                        'Emails Processed',
-                        sender.totalEmailsProcessed.toString(),
-                        Icons.email,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _buildStatBox(
-                        context,
-                        'Transactions',
-                        sender.totalTransactionsExtracted.toString(),
-                        Icons.receipt,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildStatBox(
-                        context,
-                        'Avg Confidence',
-                        sender.averageConfidence != null
-                            ? '${(sender.averageConfidence! * 100).toStringAsFixed(0)}%'
-                            : 'N/A',
-                        Icons.psychology,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _buildStatBox(
-                        context,
-                        'Last Scan',
-                        sender.lastScannedDate != null
-                            ? dateFormat.format(sender.lastScannedDate!)
-                            : 'Never',
-                        Icons.schedule,
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 16),
-
-                // Action Buttons
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _rescanSender(sender),
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Rescan'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _editSenderNotes(context, sender),
-                        icon: const Icon(Icons.edit_note),
-                        label: const Text('Notes'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+    return Padding(
+      padding: EdgeInsets.only(bottom: tokens.spaceSm),
+      child: SurfaceCard(
+        padding: EdgeInsets.zero,
+        child: ExpansionTile(
+          leading: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: sender.scanEnabled
+                  ? theme.colorScheme.primaryContainer
+                  : theme.colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(tokens.radiusControl),
+            ),
+            child: Icon(
+              sender.isRecognizedMerchant ? Icons.store : Icons.email,
+              color: sender.scanEnabled
+                  ? theme.colorScheme.onPrimaryContainer
+                  : theme.colorScheme.onSurfaceVariant,
             ),
           ),
-        ],
+          title: Text(
+            sender.senderDisplayName ?? sender.senderEmail,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            sender.senderDomain,
+            style: theme.textTheme.bodySmall,
+          ),
+          trailing: AdaptiveSwitch(
+            value: sender.scanEnabled,
+            onChanged: (value) => _toggleSenderScan(sender, value),
+          ),
+          children: [
+            Padding(
+              padding: EdgeInsets.all(tokens.spaceMd),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildStatBox(
+                          context,
+                          'Emails Processed',
+                          sender.totalEmailsProcessed.toString(),
+                          Icons.email_outlined,
+                        ),
+                      ),
+                      SizedBox(width: tokens.spaceSm),
+                      Expanded(
+                        child: _buildStatBox(
+                          context,
+                          'Transactions',
+                          sender.totalTransactionsExtracted.toString(),
+                          Icons.receipt_outlined,
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: tokens.spaceSm),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildStatBox(
+                          context,
+                          'Avg Confidence',
+                          sender.averageConfidence != null
+                              ? '${(sender.averageConfidence! * 100).toStringAsFixed(0)}%'
+                              : 'N/A',
+                          Icons.psychology_outlined,
+                        ),
+                      ),
+                      SizedBox(width: tokens.spaceSm),
+                      Expanded(
+                        child: _buildStatBox(
+                          context,
+                          'Last Scan',
+                          sender.lastScannedDate != null
+                              ? dateFormat.format(sender.lastScannedDate!)
+                              : 'Never',
+                          Icons.schedule,
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: tokens.spaceMd),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AdaptiveButton(
+                          onPressed: () => _rescanSender(sender),
+                          icon: Icons.refresh,
+                          label: 'Rescan',
+                          variant: AdaptiveButtonVariant.outlined,
+                          expanded: true,
+                        ),
+                      ),
+                      SizedBox(width: tokens.spaceSm),
+                      Expanded(
+                        child: AdaptiveButton(
+                          onPressed: () => _editSenderNotes(context, sender),
+                          icon: Icons.edit_note,
+                          label: 'Notes',
+                          variant: AdaptiveButtonVariant.outlined,
+                          expanded: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -354,12 +374,13 @@ class _EmailScannerControlsScreenState
     IconData icon,
   ) {
     final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.all(tokens.spaceSm),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(8),
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -450,7 +471,7 @@ class _EmailScannerControlsScreenState
   Future<void> _editSenderNotes(
       BuildContext context, EmailSenderPreferenceModel sender) async {
     final messenger = ScaffoldMessenger.of(context);
-    final saved = await showDialog<bool>(
+    final saved = await AdaptiveDialog.show<bool>(
       context: context,
       builder: (_) => _EditSenderNotesDialog(sender: sender),
     );
@@ -465,23 +486,23 @@ class _EmailScannerControlsScreenState
     final messenger = ScaffoldMessenger.of(context);
     BuildContext? loadingDialogContext;
 
-    showDialog(
+    AdaptiveDialog.show<void>(
       context: context,
       barrierDismissible: false,
       builder: (dialogCtx) {
         loadingDialogContext = dialogCtx;
-        return AlertDialog(
-          icon: const Icon(Icons.preview, size: 32),
-          title: const Text('Dry Run Preview'),
+        return const AlertDialog(
+          icon: Icon(Icons.preview, size: 32),
+          title: Text('Dry Run Preview'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
+              Text(
                 'This will preview what would be scanned from your emails '
                 'without actually importing anything.',
               ),
-              const SizedBox(height: 16),
-              const CircularProgressIndicator(),
+              SizedBox(height: 16),
+              CircularProgressIndicator.adaptive(),
             ],
           ),
         );
@@ -499,7 +520,7 @@ class _EmailScannerControlsScreenState
 
       if (!context.mounted) return;
       if (previewResults.isEmpty) {
-        showDialog(
+        AdaptiveDialog.show<void>(
           context: context,
           builder: (dialogCtx) => AlertDialog(
             icon: const Icon(Icons.info_outline, size: 32),
@@ -524,7 +545,7 @@ class _EmailScannerControlsScreenState
       messenger.showSnackBar(
         SnackBar(
           content: Text('Preview failed: $e'),
-          backgroundColor: Colors.red,
+          backgroundColor: Theme.of(context).colorScheme.error,
         ),
       );
     }
@@ -533,9 +554,10 @@ class _EmailScannerControlsScreenState
   void _showPreviewResults(
       BuildContext context, List<TransactionModel> results) {
     final theme = Theme.of(context);
+    final fin = FinancialColors.of(context);
     final dateFormat = DateFormat('MMM d, y');
 
-    showDialog(
+    AdaptiveDialog.show<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Preview Results'),
@@ -555,41 +577,44 @@ class _EmailScannerControlsScreenState
                   itemCount: results.length,
                   itemBuilder: (context, index) {
                     final tx = results[index];
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          child: Text(
-                            tx.merchantName.trim().isNotEmpty
-                                ? tx.merchantName.trim()[0].toUpperCase()
-                                : '?',
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: SurfaceCard(
+                        padding: EdgeInsets.zero,
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            child: Text(
+                              tx.merchantName.trim().isNotEmpty
+                                  ? tx.merchantName.trim()[0].toUpperCase()
+                                  : '?',
+                            ),
                           ),
-                        ),
-                        title: Text(tx.merchantName),
-                        subtitle: Text(dateFormat.format(tx.date)),
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              '\$${tx.amount.toStringAsFixed(2)}',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
+                          title: Text(tx.merchantName),
+                          subtitle: Text(dateFormat.format(tx.date)),
+                          trailing: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                '\$${tx.amount.toStringAsFixed(2)}',
+                                style: AppTheme.tabularStyle(
+                                  theme.textTheme.titleMedium,
+                                ).copyWith(fontWeight: FontWeight.bold),
                               ),
-                            ),
-                            Text(
-                              tx.extractionConfidence.name,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: tx.extractionConfidence ==
-                                        ConfidenceLevel.high
-                                    ? Colors.green
-                                    : tx.extractionConfidence ==
-                                            ConfidenceLevel.medium
-                                        ? Colors.orange
-                                        : Colors.grey,
+                              Text(
+                                tx.extractionConfidence.name,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: tx.extractionConfidence ==
+                                          ConfidenceLevel.high
+                                      ? fin.positive
+                                      : tx.extractionConfidence ==
+                                              ConfidenceLevel.medium
+                                          ? fin.warning
+                                          : theme.colorScheme.onSurfaceVariant,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     );
@@ -610,7 +635,7 @@ class _EmailScannerControlsScreenState
   }
 
   void _showHelpDialog(BuildContext context) {
-    showDialog(
+    AdaptiveDialog.show<void>(
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.help_outline, size: 32),
@@ -741,8 +766,7 @@ class _EditSenderNotesDialogState
               ? const SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2, color: Colors.white),
+                  child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                 )
               : const Text('Save'),
         ),

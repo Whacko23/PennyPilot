@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/data/models/category_model.dart';
 import 'package:pennypilot/src/helpers/icon_helper.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/presentation/widgets/icon_picker.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 
 class CategoryFormScreen extends ConsumerStatefulWidget {
   final CategoryModel? category;
@@ -30,10 +33,10 @@ class _CategoryFormScreenState extends ConsumerState<CategoryFormScreen> {
   }
 
   Color _parseHexColor(String? hex) {
-    if (hex == null || hex.isEmpty) return const Color(0xFF2196F3);
+    if (hex == null || hex.isEmpty) return AppTheme.seedColor;
     final clean = hex.replaceFirst('#', '').trim();
     final parsed = int.tryParse(clean, radix: 16);
-    if (parsed == null) return const Color(0xFF2196F3);
+    if (parsed == null) return AppTheme.seedColor;
     return Color(clean.length <= 6 ? parsed + 0xFF000000 : parsed);
   }
 
@@ -46,7 +49,6 @@ class _CategoryFormScreenState extends ConsumerState<CategoryFormScreen> {
 
       try {
         final isar = ref.read(isarProvider);
-        // Convert Color to Hex String
         final hexColor =
             '#${(_color.r * 255).toInt().toRadixString(16).padLeft(2, '0')}${(_color.g * 255).toInt().toRadixString(16).padLeft(2, '0')}${(_color.b * 255).toInt().toRadixString(16).padLeft(2, '0')}'
                 .toUpperCase();
@@ -86,7 +88,7 @@ class _CategoryFormScreenState extends ConsumerState<CategoryFormScreen> {
         debugPrint('Save category failed: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Fixed-safe: ${e.toString()}')),
+            SnackBar(content: Text('Failed to save category: $e')),
           );
         }
       } finally {
@@ -95,110 +97,156 @@ class _CategoryFormScreenState extends ConsumerState<CategoryFormScreen> {
     }
   }
 
+  Future<void> _pickIcon() async {
+    await AdaptiveDialog.show<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Pick an Icon'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: IconPicker(
+              onIconSelected: (iconName) {
+                setState(() => _icon = iconName);
+                Navigator.of(dialogCtx).pop();
+              },
+            ),
+          ),
+        ),
+        actions: [
+          AdaptiveButton(
+            label: 'Cancel',
+            variant: AdaptiveButtonVariant.text,
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickColor() async {
+    await AdaptiveDialog.show<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Pick a Color'),
+        content: SingleChildScrollView(
+          child: ColorPicker(
+            pickerColor: _color,
+            onColorChanged: (color) => setState(() => _color = color),
+          ),
+        ),
+        actions: [
+          AdaptiveButton(
+            label: 'Done',
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.category == null ? 'New Category' : 'Edit Category'),
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
+
+    return AdaptiveScaffold(
+      appBar: AdaptiveAppBar(
+        title: widget.category == null ? 'New Category' : 'Edit Category',
         actions: [
           if (_isLoading)
-            const Padding(
-              padding: EdgeInsets.all(12.0),
-              child: SizedBox(
+            Padding(
+              padding: EdgeInsets.all(tokens.spaceSm),
+              child: const SizedBox(
                 width: 24,
                 height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2),
+                child: CircularProgressIndicator.adaptive(strokeWidth: 2),
               ),
             )
           else
             IconButton(
-              icon: const Icon(Icons.save),
+              icon: const Icon(Icons.check),
+              tooltip: 'Save category',
               onPressed: _submit,
             ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          tokens.spaceMd,
+          tokens.spaceMd,
+          tokens.spaceMd,
+          tokens.spaceLg + bottomSafe,
+        ),
         child: Form(
           key: _formKey,
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TextFormField(
                 initialValue: _name,
+                textCapitalization: TextCapitalization.words,
                 decoration: const InputDecoration(
                   labelText: 'Category Name',
                 ),
                 validator: (value) {
-                  if (value == null || value.isEmpty) {
+                  if (value == null || value.trim().isEmpty) {
                     return 'Please enter a name';
                   }
                   return null;
                 },
-                onSaved: (value) => _name = value!,
+                onSaved: (value) => _name = value!.trim(),
               ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  const Text('Icon'),
-                  const Spacer(),
-                  GestureDetector(
-                    onTap: () {
-                      showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('Pick an icon'),
-                          content: SingleChildScrollView(
-                            child: IconPicker(
-                              onIconSelected: (iconName) {
-                                setState(() => _icon = iconName);
-                                Navigator.of(context).pop();
-                              },
-                            ),
-                          ),
+              SizedBox(height: tokens.spaceMd),
+              SurfaceCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    ListTile(
+                      title: const Text('Icon'),
+                      subtitle: Text('Selected: $_icon'),
+                      trailing: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: _color.withValues(alpha: 0.14),
+                          borderRadius:
+                              BorderRadius.circular(tokens.radiusControl),
                         ),
-                      );
-                    },
-                    child: Icon(IconHelper.getIconData(_icon)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  const Text('Category Color'),
-                  const Spacer(),
-                  GestureDetector(
-                    onTap: () {
-                      showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('Pick a color'),
-                          content: SingleChildScrollView(
-                            child: ColorPicker(
-                              pickerColor: _color,
-                              onColorChanged: (color) =>
-                                  setState(() => _color = color),
-                            ),
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              child: const Text('Done'),
-                            ),
-                          ],
+                        child: Icon(
+                          IconHelper.getIconData(_icon),
+                          color: _color,
                         ),
-                      );
-                    },
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: _color,
-                        shape: BoxShape.circle,
                       ),
+                      onTap: _pickIcon,
                     ),
-                  ),
-                ],
+                    const Divider(height: 1),
+                    ListTile(
+                      title: const Text('Category Color'),
+                      subtitle: const Text('Tap to customize accent'),
+                      trailing: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: _color,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: theme.colorScheme.outlineVariant,
+                          ),
+                        ),
+                      ),
+                      onTap: _pickColor,
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: tokens.spaceLg),
+              AdaptiveButton(
+                label: 'Save Category',
+                isLoading: _isLoading,
+                expanded: true,
+                onPressed: _isLoading ? null : _submit,
               ),
             ],
           ),

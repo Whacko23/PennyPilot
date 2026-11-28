@@ -1,10 +1,13 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:pennypilot/src/core/theme/app_tokens.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/presentation/widgets/scanner/receipt_review_sheet.dart';
 import 'package:pennypilot/src/services/ocr_layout_helper.dart';
 
@@ -64,16 +67,15 @@ class _PremiumOCRScannerState extends ConsumerState<PremiumOCRScanner> {
         _status = null;
       });
 
-      await showModalBottomSheet<void>(
+      final tokens = AppTokens.of(context);
+      await AdaptiveSheet.show<void>(
         context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
         builder: (sheetContext) => Padding(
-          padding: EdgeInsets.only(
-            left: 12,
-            right: 12,
-            top: 12,
-            bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
+          padding: EdgeInsets.fromLTRB(
+            tokens.spaceSm,
+            tokens.spaceSm,
+            tokens.spaceSm,
+            MediaQuery.of(sheetContext).viewInsets.bottom + tokens.spaceMd,
           ),
           child: SingleChildScrollView(
             child: ReceiptReviewCard(
@@ -104,25 +106,27 @@ class _PremiumOCRScannerState extends ConsumerState<PremiumOCRScanner> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
+      duration: AppMotion.duration(context, AppMotion.standard),
       child: _isProcessing
           ? Padding(
               key: const ValueKey('processing'),
-              padding: const EdgeInsets.symmetric(vertical: 20),
+              padding: EdgeInsets.symmetric(vertical: tokens.spaceLg),
               child: Column(
                 children: [
                   const SizedBox(
                     width: 40,
                     height: 40,
-                    child: CircularProgressIndicator(strokeWidth: 3),
+                    child: CircularProgressIndicator.adaptive(strokeWidth: 3),
                   ),
-                  const SizedBox(height: 16),
+                  SizedBox(height: tokens.spaceMd),
                   Text(
                     _status ?? 'Analyzing...',
-                    style: const TextStyle(
+                    style: theme.textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w500,
-                      letterSpacing: -0.2,
                     ),
                   ),
                 ],
@@ -144,7 +148,7 @@ class _PremiumOCRScannerState extends ConsumerState<PremiumOCRScanner> {
                     },
                   ),
                 ),
-                const SizedBox(width: 10),
+                SizedBox(width: tokens.spaceSm),
                 Expanded(
                   child: _buildActionButton(
                     icon: Icons.photo_library_outlined,
@@ -158,15 +162,16 @@ class _PremiumOCRScannerState extends ConsumerState<PremiumOCRScanner> {
                     },
                   ),
                 ),
-                const SizedBox(width: 10),
+                SizedBox(width: tokens.spaceSm),
                 Expanded(
                   child: _buildActionButton(
-                    icon: Icons.account_balance_outlined,
+                    icon: Icons.description_outlined,
                     label: 'Statement',
                     onTap: () {
                       Navigator.push(
                         context,
-                        MaterialPageRoute(
+                        AdaptiveScaffold.pageRoute(
+                          context,
                           builder: (_) => const BankStatementImportScreen(),
                         ),
                       );
@@ -183,31 +188,41 @@ class _PremiumOCRScannerState extends ConsumerState<PremiumOCRScanner> {
     required String label,
     required VoidCallback onTap,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final fin = FinancialColors.of(context);
+    final radius = BorderRadius.circular(tokens.radiusControl);
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-        decoration: BoxDecoration(
-          border: Border.all(
-            color: isDark ? const Color(0xFF27272A) : const Color(0xFFE4E4E7),
+    return Material(
+      color: fin.surfaceCard,
+      borderRadius: radius,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: radius,
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            vertical: tokens.spaceMd,
+            horizontal: tokens.spaceSm,
           ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, size: 28),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w500),
-            ),
-          ],
+          decoration: BoxDecoration(
+            border: Border.all(color: fin.hairlineBorder),
+            borderRadius: radius,
+          ),
+          child: Column(
+            children: [
+              Icon(icon, size: 26, color: theme.colorScheme.primary),
+              SizedBox(height: tokens.spaceSm),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

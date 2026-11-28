@@ -19,7 +19,7 @@ subprojects {
 subprojects {
     // Fix JVM target compatibility for all subprojects (e.g. tflite_flutter)
     // This ensures both Java and Kotlin tasks use JVM 17
-    afterEvaluate {
+    fun configureJvmTarget() {
         if (plugins.hasPlugin("com.android.library")) {
             try {
                 extensions.configure<com.android.build.gradle.LibraryExtension>("android") {
@@ -34,6 +34,14 @@ subprojects {
             compilerOptions {
                 jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
             }
+        }
+    }
+
+    if (project.state.executed) {
+        configureJvmTarget()
+    } else {
+        afterEvaluate {
+            configureJvmTarget()
         }
     }
 
@@ -84,6 +92,10 @@ subprojects {
             setCompileSdk()
         }
     }
+}
+
+subprojects {
+    project.evaluationDependsOn(":app")
 }
 
 tasks.register<Delete>("clean") {

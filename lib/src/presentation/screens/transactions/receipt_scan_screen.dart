@@ -1,10 +1,14 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:pennypilot/src/core/theme/app_tokens.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
 import 'package:pennypilot/src/presentation/widgets/scanner/receipt_review_sheet.dart';
+import 'package:pennypilot/src/presentation/widgets/shadcn_card.dart';
 import 'package:pennypilot/src/services/ocr_layout_helper.dart';
 import 'package:pennypilot/src/services/receipt_extraction_service.dart';
 
@@ -80,12 +84,21 @@ class _ReceiptScanScreenState extends ConsumerState<ReceiptScanScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Scan Receipt'),
+    final theme = Theme.of(context);
+    final tokens = AppTokens.of(context);
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
+
+    return AdaptiveScaffold(
+      appBar: const AdaptiveAppBar(
+        title: 'Scan Receipt',
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(
+          tokens.spaceMd,
+          tokens.spaceMd,
+          tokens.spaceMd,
+          tokens.spaceLg + bottomSafe,
+        ),
         child: Column(
           children: [
             if (_image != null)
@@ -93,7 +106,7 @@ class _ReceiptScanScreenState extends ConsumerState<ReceiptScanScreen> {
                 height: 200,
                 width: double.infinity,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(tokens.radiusCard),
                   image: DecorationImage(
                     image: FileImage(_image!),
                     fit: BoxFit.cover,
@@ -101,67 +114,76 @@ class _ReceiptScanScreenState extends ConsumerState<ReceiptScanScreen> {
                 ),
               )
             else
-              Container(
-                height: 200,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
+              SurfaceCard(
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                padding: EdgeInsets.zero,
+                child: SizedBox(
+                  height: 200,
+                  width: double.infinity,
+                  child: Icon(
+                    Icons.receipt_long,
+                    size: 56,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-                child: const Icon(Icons.receipt_long,
-                    size: 64, color: Colors.grey),
               ),
-            const SizedBox(height: 24),
+            SizedBox(height: tokens.spaceLg),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                FilledButton.icon(
-                  onPressed:
-                      _isProcessing ? null : () => _pickImage(ImageSource.camera),
-                  icon: const Icon(Icons.camera_alt),
-                  label: const Text('Camera'),
+                Expanded(
+                  child: AdaptiveButton(
+                    label: 'Camera',
+                    icon: Icons.camera_alt_outlined,
+                    expanded: true,
+                    onPressed: _isProcessing
+                        ? null
+                        : () => _pickImage(ImageSource.camera),
+                  ),
                 ),
-                FilledButton.icon(
-                  onPressed: _isProcessing
-                      ? null
-                      : () => _pickImage(ImageSource.gallery),
-                  icon: const Icon(Icons.photo_library),
-                  label: const Text('Gallery'),
+                SizedBox(width: tokens.spaceSm),
+                Expanded(
+                  child: AdaptiveButton(
+                    label: 'Gallery',
+                    icon: Icons.photo_library_outlined,
+                    variant: AdaptiveButtonVariant.tonal,
+                    expanded: true,
+                    onPressed: _isProcessing
+                        ? null
+                        : () => _pickImage(ImageSource.gallery),
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: tokens.spaceLg),
             if (_isProcessing)
-              const Column(
+              Column(
                 children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 16),
-                  Text('Analyzing receipt locally...'),
+                  const CircularProgressIndicator.adaptive(),
+                  SizedBox(height: tokens.spaceMd),
+                  const Text('Analyzing receipt locally...'),
                 ],
               )
             else if (_errorMessage != null)
-              Card(
-                color: Theme.of(context).colorScheme.errorContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        color: Theme.of(context).colorScheme.onErrorContainer,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          _errorMessage!,
-                          style: TextStyle(
-                            color:
-                                Theme.of(context).colorScheme.onErrorContainer,
-                          ),
+              SurfaceCard(
+                backgroundColor: theme.colorScheme.errorContainer,
+                borderColor: theme.colorScheme.error.withValues(alpha: 0.3),
+                padding: EdgeInsets.all(tokens.spaceMd),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      color: theme.colorScheme.onErrorContainer,
+                    ),
+                    SizedBox(width: tokens.spaceSm),
+                    Expanded(
+                      child: Text(
+                        _errorMessage!,
+                        style: TextStyle(
+                          color: theme.colorScheme.onErrorContainer,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               )
             else if (_result != null)

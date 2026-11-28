@@ -172,7 +172,9 @@ class WalletTapService extends ChangeNotifier {
     final currency = (q['currency'] ?? q['curr'] ?? '').trim().toUpperCase();
     final kind = (q['kind'] ?? 'expense').trim().toLowerCase();
     final category = (q['category'] ?? '').trim();
-    final source = (q['source'] ?? 'apple_pay').trim();
+    final source = (q['source'] ??
+            ((!kIsWeb && Platform.isIOS) ? 'apple_pay' : 'google_wallet'))
+        .trim();
     final autosaveRaw = (q['autosave'] ?? q['silent'] ?? '').trim().toLowerCase();
     final autosave =
         autosaveRaw == '1' || autosaveRaw == 'true' || autosaveRaw == 'yes';
