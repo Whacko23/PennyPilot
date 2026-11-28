@@ -5,6 +5,10 @@ import 'package:pennypilot/src/presentation/screens/settings/backup_screen.dart'
 import 'package:pennypilot/src/presentation/screens/converter/converter_screen.dart';
 import 'package:pennypilot/src/presentation/screens/settings/privacy_audit_screen.dart';
 import 'package:pennypilot/src/presentation/screens/settings/email_scanner_controls_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/local_llm_settings_screen.dart';
+import 'package:pennypilot/src/presentation/screens/accounts/accounts_debt_screen.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
+import 'package:pennypilot/src/presentation/providers/data_providers.dart' show llmExtractionServiceProvider;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pennypilot/src/presentation/providers/theme_provider.dart';
@@ -71,6 +75,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           MaterialPageRoute(
                             builder: (context) =>
                                 const EmailScannerControlsScreen(),
+                          ),
+                        ),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.account_balance_outlined),
+                        title: const Text('Import Bank Statement'),
+                        subtitle: const Text(
+                            'CSV, PDF, or screenshot • Monthly expenditure & subs'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                const BankStatementImportScreen(),
+                          ),
+                        ),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.account_balance_wallet_outlined),
+                        title: const Text('Accounts, Family Debt & APR'),
+                        subtitle: const Text(
+                            'Track balances, multi-person debts & payoff order'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const AccountsDebtScreen(),
                           ),
                         ),
                       ),
@@ -162,6 +193,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         onTap: () => _rescanEmails(context, l10n),
                       ),
                       ListTile(
+                        leading: const Icon(Icons.memory),
+                        title: const Text('On-Device Local LLM'),
+                        subtitle: Text(
+                          ref.watch(llmExtractionServiceProvider).isInitialized
+                              ? 'Active: ${ref.watch(llmExtractionServiceProvider).activeModelName}'
+                              : 'Manage mobile GGUF models (llama.cpp)',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                const LocalLlmSettingsScreen(),
+                          ),
+                        ),
+                      ),
+                      ListTile(
                         leading: const Icon(Icons.backup),
                         title: Text(l10n.backups),
                         onTap: () => Navigator.push(
@@ -222,7 +270,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       ),
       clipBehavior: Clip.antiAlias,
-      child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        child: child,
+      ),
     );
   }
 

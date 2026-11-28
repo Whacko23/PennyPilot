@@ -113,10 +113,11 @@ class BudgetService {
       );
     }
 
-    // Get spending so far this month
+    // Get expense spending so far this month (exclude income deposits)
     final startOfMonth = DateTime(now.year, now.month, 1);
     final transactions = await _isar.transactionModels
         .filter()
+        .kindEqualTo(TransactionKind.expense)
         .dateGreaterThan(startOfMonth.subtract(const Duration(seconds: 1)))
         .findAll();
 

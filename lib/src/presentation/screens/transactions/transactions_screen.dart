@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pennypilot/src/presentation/providers/transactions_provider.dart';
 import 'package:pennypilot/src/presentation/widgets/transaction_card.dart';
 import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
-import 'package:pennypilot/src/data/database/app_database.dart';
 import 'package:intl/intl.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/transaction_details_screen.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
-import 'package:pennypilot/src/presentation/providers/data_providers.dart' hide transactionsProvider, recentTransactionsProvider;
+import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
+import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 
 class TransactionsScreen extends ConsumerStatefulWidget {
   const TransactionsScreen({super.key});
@@ -21,6 +22,8 @@ class TransactionsScreen extends ConsumerStatefulWidget {
 
 class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   String _sortBy = 'date'; // 'date', 'amount', 'merchant'
+  String _typeFilter = 'all'; // 'all', 'expenses', 'income', 'itemized', 'linked'
+  int? _filterCategoryId;
   String _searchQuery = '';
   bool _isSearching = false;
   final TextEditingController _searchController = TextEditingController();
@@ -75,12 +78,34 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   });
                 },
               ),
-              if (!_isSearching)
+              if (!_isSearching) ...[
+                IconButton(
+                  icon: const Icon(Icons.insights_outlined),
+                  tooltip: l10n.insights,
+                  onPressed: () => context.push('/insights'),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.account_balance_outlined),
+                  tooltip: 'Import Bank Statement',
+                  onPressed: () {
+                    Navigator.of(context, rootNavigator: true).push(
+                      MaterialPageRoute(
+                        builder: (_) => const BankStatementImportScreen(),
+                      ),
+                    );
+                  },
+                ),
                 IconButton(
                   icon: const Icon(Icons.filter_list),
                   tooltip: l10n.filterAndSort,
                   onPressed: () => _showFilterSheet(context),
                 ),
+                IconButton(
+                  icon: const Icon(Icons.settings_outlined),
+                  tooltip: l10n.settings,
+                  onPressed: () => context.push('/settings'),
+                ),
+              ],
             ],
           ),
           transactionsAsync.when(
@@ -90,29 +115,103 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   child: EmptyState(
                     icon: Icons.receipt_long,
                     title: l10n.noTransactionsYet,
-                    message: l10n.connectEmailDescription,
-                    action: FilledButton.icon(
-                      onPressed: () => context.push('/connect-email'),
-                      icon: const Icon(Icons.email),
-                      label: Text(l10n.connectEmail),
+                    message:
+                        'Scan a receipt or add an entry to get started locally.',
+                    action: Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () {
+                            Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute(
+                                builder: (_) => const ReceiptScanScreen(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.document_scanner),
+                          label: Text(l10n.scanReceipt),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const BankStatementImportScreen(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.account_balance_outlined),
+                          label: const Text('Import Statement'),
+                        ),
+                      ],
                     ),
                   ),
                 );
               }
 
-              var filteredTransactions = transactions;
-              // if (_filterCategory != 'All') {
-              //   filteredTransactions = transactions
-              //       .where((t) => t.category == _filterCategory)
-              //       .toList();
-              // }
+              final allLineItems =
+                  ref.watch(allLineItemsProvider).valueOrNull ?? const [];
+              final categories =
+                  ref.watch(categoriesProvider).valueOrNull ?? const [];
+              final catNames = {for (final c in categories) c.id: c.name};
+              final barcodeService = ref.watch(barcodeProductServiceProvider);
+              final recService =
+                  ref.watch(transactionReconciliationServiceProvider);
+
+              final itemsByTx = <int, List<ReceiptLineItemModel>>{};
+              for (final li in allLineItems) {
+                if (li.type == LineItemType.item) {
+                  itemsByTx.putIfAbsent(li.transactionId, () => []).add(li);
+                }
+              }
+
+              var filteredTransactions = transactions.where((t) {
+                if (_filterCategoryId != null &&
+                    t.categoryId != _filterCategoryId) {
+                  return false;
+                }
+                switch (_typeFilter) {
+                  case 'expenses':
+                    if (t.kind != TransactionKind.expense) return false;
+                    break;
+                  case 'income':
+                    if (t.kind != TransactionKind.income) return false;
+                    break;
+                  case 'itemized':
+                    if (!t.hasLineItems) return false;
+                    break;
+                  case 'linked':
+                    final link = recService.getLink(t.id);
+                    if (link?.isFullyReconciled != true) return false;
+                    break;
+                }
+                return true;
+              }).toList();
+
               if (_searchQuery.isNotEmpty) {
                 final query = _searchQuery.toLowerCase();
-                filteredTransactions = filteredTransactions
-                    .where((t) =>
-                        t.merchantName.toLowerCase().contains(query) ||
-                        (t.notes?.toLowerCase().contains(query) ?? false))
-                    .toList();
+                filteredTransactions = filteredTransactions.where((t) {
+                  if (t.merchantName.toLowerCase().contains(query)) return true;
+                  if (t.rawMerchantName?.toLowerCase().contains(query) ?? false) {
+                    return true;
+                  }
+                  if (t.notes?.toLowerCase().contains(query) ?? false) return true;
+                  final catName =
+                      t.categoryId != null ? catNames[t.categoryId!] : t.category;
+                  if (catName?.toLowerCase().contains(query) ?? false) return true;
+
+                  final lineList = itemsByTx[t.id];
+                  if (lineList != null) {
+                    for (final li in lineList) {
+                      if (li.description.toLowerCase().contains(query)) return true;
+                      final meta = barcodeService.getLineItemMetadata(li.id);
+                      if (meta?.barcode?.contains(query) ?? false) return true;
+                    }
+                  }
+                  return false;
+                }).toList();
               }
 
               filteredTransactions = List.from(filteredTransactions);
@@ -157,7 +256,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   }
 
   List<Widget> _buildGroupedList(BuildContext context,
-      List<Transaction> transactions, AppLocalizations l10n) {
+      List<TransactionModel> transactions, AppLocalizations l10n) {
     if (transactions.isEmpty) {
       return [
         SliverFillRemaining(
@@ -169,6 +268,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             action: TextButton(
               onPressed: () => setState(() {
                 _sortBy = 'date';
+                _typeFilter = 'all';
+                _filterCategoryId = null;
               }),
               child: Text(l10n.clearFilters),
             ),
@@ -191,7 +292,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       ];
     }
 
-    final groups = <DateTime, List<Transaction>>{};
+    final groups = <DateTime, List<TransactionModel>>{};
     for (final t in transactions) {
       final date = DateTime(t.date.year, t.date.month, t.date.day);
       groups.putIfAbsent(date, () => []).add(t);
@@ -226,25 +327,25 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     }).toList();
   }
 
-  Widget _buildTransactionItem(Transaction transaction) {
+  Widget _buildTransactionItem(TransactionModel transaction) {
+    final isReconciled = ref
+            .read(transactionReconciliationServiceProvider)
+            .getLink(transaction.id)
+            ?.isFullyReconciled ==
+        true;
     return TransactionCard(
       transaction: transaction,
       showConfidence: true,
       expandable: true,
-      onTap: () async {
-        final isar = ref.read(isarProvider);
-        final isarTransaction = await isar.transactionModels
-            .get(transaction.id);
-        if (isarTransaction != null && context.mounted) {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => TransactionDetailsScreen(
-                transaction: isarTransaction,
-              ),
+      isReconciled: isReconciled,
+      onTap: () {
+        Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute(
+            builder: (_) => TransactionDetailsScreen(
+              transaction: transaction,
             ),
-          );
-        }
+          ),
+        );
       },
     );
   }
@@ -264,7 +365,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   }
 
   Widget _buildRefinedSummary(
-      BuildContext context, List<Transaction> transactions) {
+      BuildContext context, List<TransactionModel> transactions) {
     final flows = _calculateMonthlyFlows(transactions);
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
@@ -347,7 +448,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     );
   }
 
-  Map<String, double> _calculateMonthlyFlows(List<Transaction> transactions) {
+  Map<String, double> _calculateMonthlyFlows(List<TransactionModel> transactions) {
     final now = DateTime.now();
 
     double income = 0;
@@ -355,8 +456,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
     for (var t in transactions) {
       if (t.date.year == now.year && t.date.month == now.month) {
-        if (t.kind == 0) {
-          // 0: income, 1: expense
+        if (t.kind == TransactionKind.income) {
           income += t.amount;
         } else {
           expense += t.amount;
@@ -373,79 +473,141 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
   void _showFilterSheet(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final categories = ref.read(categoriesProvider).valueOrNull ?? const [];
+
     showModalBottomSheet(
       context: context,
-      builder: (context) => Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l10n.filterAndSort,
-              style: Theme.of(context).textTheme.headlineSmall,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l10n.filterAndSort,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Sort By',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: Text(l10n.date),
+                        selected: _sortBy == 'date',
+                        onSelected: (_) {
+                          setState(() => _sortBy = 'date');
+                          setSheetState(() {});
+                        },
+                      ),
+                      ChoiceChip(
+                        label: Text(l10n.amount),
+                        selected: _sortBy == 'amount',
+                        onSelected: (_) {
+                          setState(() => _sortBy = 'amount');
+                          setSheetState(() {});
+                        },
+                      ),
+                      ChoiceChip(
+                        label: Text(l10n.merchant),
+                        selected: _sortBy == 'merchant',
+                        onSelected: (_) {
+                          setState(() => _sortBy = 'merchant');
+                          setSheetState(() {});
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    'Type',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final opt in const [
+                        ('all', 'All'),
+                        ('expenses', 'Expenses'),
+                        ('income', 'Income'),
+                        ('itemized', 'Itemized Receipts'),
+                        ('linked', 'Bank + Receipt Linked'),
+                      ])
+                        ChoiceChip(
+                          label: Text(opt.$2),
+                          selected: _typeFilter == opt.$1,
+                          onSelected: (_) {
+                            setState(() => _typeFilter = opt.$1);
+                            setSheetState(() {});
+                          },
+                        ),
+                    ],
+                  ),
+                  if (categories.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    Text(
+                      'Category',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('All Categories'),
+                          selected: _filterCategoryId == null,
+                          onSelected: (_) {
+                            setState(() => _filterCategoryId = null);
+                            setSheetState(() {});
+                          },
+                        ),
+                        ...categories.map((cat) => ChoiceChip(
+                              label: Text(cat.name),
+                              selected: _filterCategoryId == cat.id,
+                              onSelected: (_) {
+                                setState(() => _filterCategoryId = cat.id);
+                                setSheetState(() {});
+                              },
+                            )),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _sortBy = 'date';
+                            _typeFilter = 'all';
+                            _filterCategoryId = null;
+                          });
+                          Navigator.pop(context);
+                        },
+                        child: Text(l10n.reset),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: Text(l10n.apply),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 24),
-            Text(
-              'Sort By',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                ChoiceChip(
-                  label: Text(l10n.date),
-                  selected: _sortBy == 'date',
-                  onSelected: (selected) {
-                    setState(() {
-                      _sortBy = 'date';
-                    });
-                    Navigator.pop(context);
-                  },
-                ),
-                ChoiceChip(
-                  label: Text(l10n.amount),
-                  selected: _sortBy == 'amount',
-                  onSelected: (selected) {
-                    setState(() {
-                      _sortBy = 'amount';
-                    });
-                    Navigator.pop(context);
-                  },
-                ),
-                ChoiceChip(
-                  label: Text(l10n.merchant),
-                  selected: _sortBy == 'merchant',
-                  onSelected: (selected) {
-                    setState(() {
-                      _sortBy = 'merchant';
-                    });
-                    Navigator.pop(context);
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                TextButton(
-                  onPressed: () {
-                    setState(() {
-                      _sortBy = 'date';
-                    });
-                    Navigator.pop(context);
-                  },
-                  child: Text(l10n.reset),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(l10n.apply),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );

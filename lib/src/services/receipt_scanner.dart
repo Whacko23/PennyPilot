@@ -1,7 +1,6 @@
-import 'dart:async';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:receipt_recognition/receipt_recognition.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 part 'receipt_scanner.g.dart';
 
@@ -20,35 +19,26 @@ class ReceiptScanner extends _$ReceiptScanner {
         }
       },
       'tuning': {
-        'optimizerConfidenceThreshold': 88,
+        'optimizerConfidenceThreshold': 80,
       }
     });
   }
 
+  /// Processes a single receipt image immediately without waiting for multi-frame confirmation.
   Future<RecognizedReceipt?> scanReceipt(String imagePath) async {
-    final completer = Completer<RecognizedReceipt?>();
-
     final recognizer = ReceiptRecognizer(
-      onScanComplete: (receipt) {
-        if (!completer.isCompleted) {
-          completer.complete(receipt);
-        }
-      },
+      singleScan: true,
       options: _options,
     );
 
     try {
       final inputImage = InputImage.fromFilePath(imagePath);
-      await recognizer.processImage(inputImage);
-
-      // The processImage might be async but the result comes via callback.
-      // If it doesn't come immediately, we wait.
-      return await completer.future.timeout(
-        const Duration(seconds: 15),
-        onTimeout: () => null,
-      );
+      final receipt = await recognizer.processImage(inputImage);
+      return receipt;
     } catch (e) {
       return null;
+    } finally {
+      await recognizer.close();
     }
   }
 }

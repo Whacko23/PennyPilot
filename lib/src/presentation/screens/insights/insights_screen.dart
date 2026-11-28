@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:go_router/go_router.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/data/models/category_model.dart';
 import 'package:intl/intl.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
-import 'package:go_router/go_router.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
 
 class InsightsScreen extends ConsumerWidget {
   const InsightsScreen({super.key});
@@ -79,7 +80,7 @@ class InsightsScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    l10n.connectEmailInsights,
+                    'Scan a receipt or add transactions to see local spending insights.',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -87,9 +88,16 @@ class InsightsScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 24),
                   FilledButton.icon(
-                    onPressed: () => context.push('/connect-email'),
-                    icon: const Icon(Icons.email),
-                    label: Text(l10n.connectEmail),
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const ReceiptScanScreen(),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.document_scanner),
+                    label: Text(l10n.scanReceipt),
                   ),
                 ],
               ),
@@ -99,12 +107,16 @@ class InsightsScreen extends ConsumerWidget {
       );
     }
 
-    // Calculate stats
-    final totalSpent = transactions.fold<double>(0, (sum, t) => sum + t.amount);
+    // Calculate expenditure stats (expenses only so bank deposits do not inflate spend)
+    final expenseTransactions = transactions
+        .where((t) => t.kind == TransactionKind.expense)
+        .toList();
+    final totalSpent =
+        expenseTransactions.fold<double>(0, (sum, t) => sum + t.amount);
     final categoryTotals = <int, double>{};
     final merchantTotals = <String, double>{};
 
-    for (final t in transactions) {
+    for (final t in expenseTransactions) {
       if (t.categoryId != null) {
         categoryTotals[t.categoryId!] =
             (categoryTotals[t.categoryId!] ?? 0) + t.amount;
@@ -118,19 +130,31 @@ class InsightsScreen extends ConsumerWidget {
       ..sort((a, b) => b.value.compareTo(a.value));
 
     // Get time-based series (last 6 months)
-    final monthlyData = _getMonthlyData(transactions);
+    final monthlyData = _getMonthlyData(expenseTransactions);
 
     return CustomScrollView(
       slivers: [
         SliverAppBar.large(
           title: Text(l10n.spendingInsights),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.receipt_long_outlined),
+              tooltip: l10n.transactions,
+              onPressed: () => context.go('/transactions'),
+            ),
+            IconButton(
+              icon: const Icon(Icons.settings_outlined),
+              tooltip: l10n.settings,
+              onPressed: () => context.push('/settings'),
+            ),
+          ],
         ),
         SliverPadding(
           padding: const EdgeInsets.all(16),
           sliver: SliverList(
             delegate: SliverChildListDelegate([
               _buildSummaryRow(
-                  context, totalSpent, transactions, currencyFormat),
+                  context, totalSpent, expenseTransactions, currencyFormat),
               const SizedBox(height: 32),
               _sectionHeader(context, l10n.spendingByCategory),
               const SizedBox(height: 12),
@@ -402,7 +426,11 @@ class InsightsScreen extends ConsumerWidget {
             leading: CircleAvatar(
               backgroundColor:
                   Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: Text(entry.key[0].toUpperCase()),
+              child: Text(
+                entry.key.trim().isNotEmpty
+                    ? entry.key.trim()[0].toUpperCase()
+                    : '?',
+              ),
             ),
             title:
                 Text(entry.key, style: Theme.of(context).textTheme.titleSmall),

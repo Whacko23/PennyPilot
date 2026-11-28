@@ -1,19 +1,66 @@
+import 'dart:convert';
 import 'dart:io';
+import 'package:isar/isar.dart';
 import 'package:pennypilot/src/data/database/app_database.dart';
+import 'package:pennypilot/src/data/models/budget_model.dart';
+import 'package:pennypilot/src/data/models/email_sender_preference_model.dart';
+import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
+import 'package:pennypilot/src/data/models/extraction_metadata_model.dart';
+import 'package:pennypilot/src/data/models/subscription_model.dart';
+import 'package:pennypilot/src/data/models/transaction_model.dart';
+import 'package:pennypilot/src/services/accounts_debt_service.dart';
+import 'package:pennypilot/src/services/barcode_product_service.dart';
+import 'package:pennypilot/src/services/transaction_reconciliation_service.dart';
 import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:csv/csv.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class BackupRestoreResult {
+  final int transactionsRestored;
+  final int lineItemsRestored;
+  final int subscriptionsRestored;
+  final int budgetsRestored;
+  final int accountsRestored;
+
+  const BackupRestoreResult({
+    required this.transactionsRestored,
+    required this.lineItemsRestored,
+    required this.subscriptionsRestored,
+    required this.budgetsRestored,
+    required this.accountsRestored,
+  });
+}
 
 class BackupService {
-  final AppDatabase _db;
+  final AppDatabase? _db;
+  final Isar _isar;
+  final BarcodeProductService? _barcodeService;
+  final TransactionReconciliationService? _reconciliationService;
+  final SharedPreferences? _prefs;
+  final AccountsDebtService? _accountsDebtService;
   final _logger = Logger('BackupService');
 
-  BackupService(this._db);
+  BackupService(
+    this._db,
+    this._isar, [
+    this._barcodeService,
+    this._reconciliationService,
+    this._prefs,
+    this._accountsDebtService,
+  ]);
 
   Future<void> exportToCsv() async {
     try {
-      final transactions = await _db.select(_db.transactions).get();
+      final transactions = await _isar.transactionModels.where().findAll();
+      final allLineItems = await _isar.receiptLineItemModels.where().findAll();
+      final itemsByTx = <int, List<ReceiptLineItemModel>>{};
+      for (final li in allLineItems) {
+        if (li.type == LineItemType.item) {
+          itemsByTx.putIfAbsent(li.transactionId, () => []).add(li);
+        }
+      }
 
       final List<List<dynamic>> rows = [
         [
@@ -23,10 +70,18 @@ class BackupService {
           'Currency',
           'Category ID',
           'Is Subscription',
+          'Itemized Receipt Items',
         ]
       ];
 
       for (final t in transactions) {
+        final lineSummary = (itemsByTx[t.id] ?? const [])
+            .map((li) {
+              final bc = _barcodeService?.getLineItemMetadata(li.id)?.barcode;
+              final upcTag = bc != null ? ' [UPC $bc]' : '';
+              return '${li.description} (\$${li.amount.toStringAsFixed(2)})$upcTag';
+            })
+            .join('; ');
         rows.add([
           t.date.toIso8601String(),
           t.merchantName,
@@ -34,6 +89,7 @@ class BackupService {
           t.currency,
           t.categoryId ?? '',
           t.isSubscription ? 'Yes' : 'No',
+          lineSummary,
         ]);
       }
 
@@ -50,25 +106,360 @@ class BackupService {
     }
   }
 
+  /// Exports transactions, itemized line items, subscriptions, budgets,
+  /// learned barcode catalog, reconciliation links, and financial accounts as portable JSON.
+  Future<File> exportFullBackupJson({
+    bool share = true,
+    Directory? outputDir,
+  }) async {
+    final transactions = await _isar.transactionModels.where().findAll();
+    final lineItems = await _isar.receiptLineItemModels.where().findAll();
+    final subs = await _isar.subscriptionModels.where().findAll();
+    final budgets = await _isar.budgetModels.where().findAll();
+
+    final itemsByTx = <int, List<Map<String, dynamic>>>{};
+    for (final li in lineItems) {
+      final meta = _barcodeService?.getLineItemMetadata(li.id);
+      itemsByTx.putIfAbsent(li.transactionId, () => []).add({
+        'id': li.id,
+        'description': li.description,
+        'amount': li.amount,
+        'type': li.type.name,
+        'order': li.order,
+        if (meta != null) 'metadata': meta.toJson(),
+      });
+    }
+
+    final payload = {
+      'exportedAt': DateTime.now().toIso8601String(),
+      'version': 3,
+      'transactions': transactions.map((t) {
+        final link = _reconciliationService?.getLink(t.id);
+        return {
+          'id': t.id,
+          'merchantName': t.merchantName,
+          'rawMerchantName': t.rawMerchantName,
+          'amount': t.amount,
+          'subtotalAmount': t.subtotalAmount,
+          'taxAmount': t.taxAmount,
+          'discountAmount': t.discountAmount,
+          'tipAmount': t.tipAmount,
+          'date': t.date.toIso8601String(),
+          'currency': t.currency,
+          'kind': t.kind.name,
+          'origin': t.origin.name,
+          'categoryId': t.categoryId,
+          'category': t.category,
+          'isSubscription': t.isSubscription,
+          'isRecurring': t.isRecurring,
+          'hasLineItems': t.hasLineItems,
+          'userVerified': t.userVerified,
+          'notes': t.notes,
+          'lineItems': itemsByTx[t.id] ?? const [],
+          if (link != null) 'reconciliation': link.toJson(),
+        };
+      }).toList(),
+      'subscriptions': subs
+          .map((s) => {
+                'serviceName': s.serviceName,
+                'amount': s.amount,
+                'frequency': s.frequency.name,
+                'lifecycleState': s.lifecycleState.name,
+                'nextRenewalDate': s.nextRenewalDate.toIso8601String(),
+                'firstSeenDate': s.firstSeenDate.toIso8601String(),
+                'currency': s.currency,
+                if (s.notes != null) 'notes': s.notes,
+              })
+          .toList(),
+      'budgets': budgets
+          .map((b) => {
+                'categoryId': b.categoryId,
+                'limitAmount': b.limitAmount,
+                'currency': b.currency,
+                'period': b.period.name,
+              })
+          .toList(),
+      if (_accountsDebtService != null)
+        'financialAccounts': _accountsDebtService.exportJsonList(),
+      if (_prefs != null)
+        'learnedBarcodeCatalog': _prefs.getString('barcode_product_catalog_v1'),
+      if (_prefs != null)
+        'receiptAliases': _prefs.getString('receipt_item_aliases_v1'),
+    };
+
+    final tempDir = outputDir ?? await getTemporaryDirectory();
+    final jsonFile = File('${tempDir.path}/pennypilot_full_backup.json');
+    await jsonFile
+        .writeAsString(const JsonEncoder.withIndent('  ').convert(payload));
+
+    if (share) {
+      await Share.shareXFiles([XFile(jsonFile.path)],
+          text: 'PennyPilot Full Backup JSON');
+    }
+    return jsonFile;
+  }
+
+  /// Restores a portable JSON backup (v2 or v3) into local Isar & SharedPreferences.
+  Future<BackupRestoreResult> restoreFullBackupJson(
+    File file, {
+    bool clearExisting = false,
+  }) async {
+    final raw = await file.readAsString();
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      throw const FormatException('Invalid PennyPilot JSON backup file.');
+    }
+    final payload = Map<String, dynamic>.from(decoded);
+
+    if (clearExisting) {
+      await nuclearWipe();
+    }
+
+    var txRestored = 0;
+    var itemsRestored = 0;
+    var subsRestored = 0;
+    var budgetsRestored = 0;
+    var accountsRestored = 0;
+
+    final pendingLineMeta = <({int id, LineItemMetadata meta})>[];
+    final pendingLinks = <({int txId, ReconciliationLink link})>[];
+
+    final rawTxs = (payload['transactions'] as List?) ?? const [];
+    final rawSubs = (payload['subscriptions'] as List?) ?? const [];
+    final rawBudgets = (payload['budgets'] as List?) ?? const [];
+
+    await _isar.writeTxn(() async {
+      for (final rawTx in rawTxs) {
+        if (rawTx is! Map) continue;
+        final map = Map<String, dynamic>.from(rawTx);
+        final rawItems = (map['lineItems'] as List?) ?? const [];
+
+        final tx = TransactionModel()
+          ..merchantName = map['merchantName']?.toString() ?? 'Unknown'
+          ..rawMerchantName = map['rawMerchantName']?.toString()
+          ..amount = (map['amount'] as num?)?.toDouble() ?? 0.0
+          ..subtotalAmount = (map['subtotalAmount'] as num?)?.toDouble()
+          ..taxAmount = (map['taxAmount'] as num?)?.toDouble()
+          ..discountAmount = (map['discountAmount'] as num?)?.toDouble()
+          ..tipAmount = (map['tipAmount'] as num?)?.toDouble()
+          ..date = DateTime.tryParse(map['date']?.toString() ?? '') ??
+              DateTime.now()
+          ..currency = map['currency']?.toString() ?? 'USD'
+          ..kind = _parseTransactionKind(map['kind']?.toString())
+          ..origin = _parseTransactionOrigin(map['origin']?.toString())
+          ..categoryId = (map['categoryId'] as num?)?.toInt()
+          ..category = map['category']?.toString()
+          ..isSubscription = map['isSubscription'] == true
+          ..isRecurring = map['isRecurring'] == true
+          ..hasLineItems =
+              map['hasLineItems'] == true || rawItems.isNotEmpty
+          ..userVerified = map['userVerified'] == true
+          ..notes = map['notes']?.toString()
+          ..createdAt = DateTime.now();
+
+        final txId = await _isar.transactionModels.put(tx);
+        txRestored++;
+
+        for (var i = 0; i < rawItems.length; i++) {
+          final rawLi = rawItems[i];
+          if (rawLi is! Map) continue;
+          final liMap = Map<String, dynamic>.from(rawLi);
+          final li = ReceiptLineItemModel()
+            ..transactionId = txId
+            ..description = liMap['description']?.toString() ?? 'Item'
+            ..amount = (liMap['amount'] as num?)?.toDouble() ?? 0.0
+            ..type = _parseLineItemType(liMap['type']?.toString())
+            ..order = (liMap['order'] as num?)?.toInt() ?? i
+            ..createdAt = DateTime.now();
+          final liId = await _isar.receiptLineItemModels.put(li);
+          itemsRestored++;
+
+          if (liMap['metadata'] is Map) {
+            pendingLineMeta.add((
+              id: liId,
+              meta: LineItemMetadata.fromJson(
+                  Map<String, dynamic>.from(liMap['metadata'] as Map)),
+            ));
+          }
+        }
+
+        if (map['reconciliation'] is Map) {
+          final recJson =
+              Map<String, dynamic>.from(map['reconciliation'] as Map);
+          recJson['transactionId'] = txId;
+          pendingLinks.add((
+            txId: txId,
+            link: ReconciliationLink.fromJson(recJson),
+          ));
+        }
+      }
+
+      for (final rawSub in rawSubs) {
+        if (rawSub is! Map) continue;
+        final sMap = Map<String, dynamic>.from(rawSub);
+        final name = sMap['serviceName']?.toString().trim() ?? '';
+        if (name.isEmpty) continue;
+        final existing = await _isar.subscriptionModels
+            .filter()
+            .serviceNameEqualTo(name, caseSensitive: false)
+            .findFirst();
+        final model = existing ??
+            SubscriptionModel(
+              serviceName: name,
+              amount: (sMap['amount'] as num?)?.toDouble() ?? 0.0,
+              nextRenewalDate: DateTime.tryParse(
+                      sMap['nextRenewalDate']?.toString() ?? '') ??
+                  DateTime.now().add(const Duration(days: 30)),
+              firstSeenDate:
+                  DateTime.tryParse(sMap['firstSeenDate']?.toString() ?? '') ??
+                      DateTime.now(),
+              createdAt: DateTime.now(),
+            );
+        model.amount = (sMap['amount'] as num?)?.toDouble() ?? model.amount;
+        model.frequency = _parseSubFreq(sMap['frequency']?.toString());
+        model.lifecycleState =
+            _parseSubState(sMap['lifecycleState']?.toString());
+        model.currency = sMap['currency']?.toString() ?? model.currency;
+        model.notes = sMap['notes']?.toString() ?? model.notes;
+        await _isar.subscriptionModels.put(model);
+        subsRestored++;
+      }
+
+      for (final rawBudget in rawBudgets) {
+        if (rawBudget is! Map) continue;
+        final bMap = Map<String, dynamic>.from(rawBudget);
+        final catId = (bMap['categoryId'] as num?)?.toInt();
+        final existing = await _isar.budgetModels
+            .filter()
+            .categoryIdEqualTo(catId)
+            .findFirst();
+        final model = existing ??
+            (BudgetModel()
+              ..categoryId = catId
+              ..createdAt = DateTime.now());
+        model.limitAmount = (bMap['limitAmount'] as num?)?.toDouble() ?? 0.0;
+        model.currency = bMap['currency']?.toString() ?? model.currency;
+        model.period = _parseBudgetPeriod(bMap['period']?.toString());
+        model.isActive = true;
+        model.updatedAt = DateTime.now();
+        await _isar.budgetModels.put(model);
+        budgetsRestored++;
+      }
+    });
+
+    for (final item in pendingLineMeta) {
+      await _barcodeService?.saveLineItemMetadata(item.id, item.meta);
+    }
+    for (final rec in pendingLinks) {
+      await _reconciliationService?.saveLink(rec.link);
+    }
+
+    if (_prefs != null) {
+      final catalogRaw = payload['learnedBarcodeCatalog']?.toString();
+      if (catalogRaw != null && catalogRaw.isNotEmpty) {
+        await _prefs.setString('barcode_product_catalog_v1', catalogRaw);
+      }
+      final aliasesRaw = payload['receiptAliases']?.toString();
+      if (aliasesRaw != null && aliasesRaw.isNotEmpty) {
+        await _prefs.setString('receipt_item_aliases_v1', aliasesRaw);
+      }
+    }
+
+    final rawAccounts = (payload['financialAccounts'] as List?) ?? const [];
+    if (_accountsDebtService != null && rawAccounts.isNotEmpty) {
+      accountsRestored = await _accountsDebtService.importFromJsonList(
+        rawAccounts,
+        replaceExisting: clearExisting,
+      );
+    }
+
+    return BackupRestoreResult(
+      transactionsRestored: txRestored,
+      lineItemsRestored: itemsRestored,
+      subscriptionsRestored: subsRestored,
+      budgetsRestored: budgetsRestored,
+      accountsRestored: accountsRestored,
+    );
+  }
+
   /// The "Nuclear Option": Delete all data
   Future<void> nuclearWipe() async {
     try {
       _logger.warning('EXECUTING NUCLEAR WIPE');
 
-      // Drift doesn't have a simple clearAll, so we delete from each table
-      await _db.transaction(() async {
-        await _db.delete(_db.transactions).go();
-        await _db.delete(_db.subscriptions).go();
-        await _db.delete(_db.categories).go();
-        await _db.delete(_db.mappings).go();
-        await _db.delete(_db.budgets).go();
-        await _db.delete(_db.splits).go();
+      await _isar.writeTxn(() async {
+        await _isar.transactionModels.clear();
+        await _isar.subscriptionModels.clear();
+        await _isar.receiptLineItemModels.clear();
+        await _isar.extractionMetadataModels.clear();
+        await _isar.emailSenderPreferenceModels.clear();
+        await _isar.budgetModels.clear();
+        await _isar.spendingSplitModels.clear();
       });
+
+      // Drift doesn't have a simple clearAll, so we delete from each table
+      if (_db != null) {
+        await _db.transaction(() async {
+          await _db.delete(_db.transactions).go();
+          await _db.delete(_db.subscriptions).go();
+          await _db.delete(_db.categories).go();
+          await _db.delete(_db.mappings).go();
+          await _db.delete(_db.budgets).go();
+          await _db.delete(_db.splits).go();
+        });
+      }
+
+      await _barcodeService?.clearAll();
+      await _reconciliationService?.clearAll();
+      await _accountsDebtService?.clearAll();
+      await _prefs?.remove('assistant_chat_history_v1');
 
       _logger.info('Nuclear wipe complete');
     } catch (e) {
       _logger.severe('Nuclear wipe failed', e);
       rethrow;
     }
+  }
+
+  TransactionKind _parseTransactionKind(String? raw) {
+    return TransactionKind.values.firstWhere(
+      (k) => k.name == raw,
+      orElse: () => TransactionKind.expense,
+    );
+  }
+
+  TransactionOrigin _parseTransactionOrigin(String? raw) {
+    return TransactionOrigin.values.firstWhere(
+      (o) => o.name == raw,
+      orElse: () => TransactionOrigin.imported,
+    );
+  }
+
+  LineItemType _parseLineItemType(String? raw) {
+    return LineItemType.values.firstWhere(
+      (t) => t.name == raw,
+      orElse: () => LineItemType.item,
+    );
+  }
+
+  SubscriptionFrequency _parseSubFreq(String? raw) {
+    return SubscriptionFrequency.values.firstWhere(
+      (f) => f.name == raw,
+      orElse: () => SubscriptionFrequency.monthly,
+    );
+  }
+
+  SubscriptionLifecycleState _parseSubState(String? raw) {
+    return SubscriptionLifecycleState.values.firstWhere(
+      (s) => s.name == raw,
+      orElse: () => SubscriptionLifecycleState.active,
+    );
+  }
+
+  BudgetPeriod _parseBudgetPeriod(String? raw) {
+    return BudgetPeriod.values.firstWhere(
+      (p) => p.name == raw,
+      orElse: () => BudgetPeriod.monthly,
+    );
   }
 }

@@ -13,6 +13,12 @@ analyzer:
   exclude:
     - "**/*.g.dart"
     - "**/*.freezed.dart"
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - linux/**
   errors:
     deprecated_member_use: ignore
     todo: ignore

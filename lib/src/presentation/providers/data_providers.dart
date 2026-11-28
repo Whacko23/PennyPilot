@@ -2,7 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar/isar.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/data/models/category_model.dart';
+import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
 import 'package:pennypilot/src/data/models/subscription_model.dart';
+import 'package:pennypilot/src/services/barcode_product_service.dart';
+import 'package:pennypilot/src/services/accounts_debt_service.dart';
+import 'package:pennypilot/src/services/assistant_service.dart';
 import 'package:pennypilot/src/services/merchant_normalization_service.dart';
 import 'package:pennypilot/src/services/subscription_intelligence_service.dart';
 import 'package:pennypilot/src/services/receipt_extraction_service.dart';
@@ -12,8 +16,11 @@ import 'package:pennypilot/src/services/startup_service.dart';
 import 'package:pennypilot/src/services/insights_service.dart';
 import 'package:pennypilot/src/services/data_export_service.dart';
 import 'package:pennypilot/src/services/budget_service.dart';
+import 'package:pennypilot/src/services/bank_statement_service.dart';
+import 'package:pennypilot/src/services/transaction_reconciliation_service.dart';
 
 import 'package:pennypilot/src/presentation/providers/database_provider.dart';
+import 'package:pennypilot/src/presentation/providers/theme_provider.dart';
 export 'package:pennypilot/src/presentation/providers/database_provider.dart';
 
 // Startup service provider
@@ -25,9 +32,11 @@ final startupServiceProvider = Provider<StartupService>((ref) {
   return StartupService(merchantService, categorizationService, llmService);
 });
 
-// LLM Extraction service provider
-final llmExtractionServiceProvider = Provider<LLMExtractionService>((ref) {
-  return LLMExtractionService();
+// LLM Extraction service provider (ChangeNotifier for live model/download state)
+final llmExtractionServiceProvider =
+    ChangeNotifierProvider<LLMExtractionService>((ref) {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  return LLMExtractionService(prefs);
 });
 
 // Categorization service provider
@@ -52,13 +61,51 @@ final subscriptionIntelligenceServiceProvider =
   return SubscriptionIntelligenceService(isar, categorizationService);
 });
 
+// Barcode & product catalog provider (local cache + OpenFoodFacts/UPCitemdb)
+final barcodeProductServiceProvider = Provider<BarcodeProductService>((ref) {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  return BarcodeProductService(prefs);
+});
+
+// Multi-person financial accounts, debt, APR & payoff planner service
+final accountsDebtServiceProvider =
+    ChangeNotifierProvider<AccountsDebtService>((ref) {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  return AccountsDebtService(prefs);
+});
+
+// Conversational assistant bot provider with local DB/barcode/budget/reconciliation/LLM tool execution
+final assistantServiceProvider = Provider<AssistantService>((ref) {
+  final isar = ref.watch(isarProvider);
+  final barcodeService = ref.watch(barcodeProductServiceProvider);
+  final subscriptionService = ref.watch(subscriptionIntelligenceServiceProvider);
+  final categorizationService = ref.watch(categorizationServiceProvider);
+  final merchantService = ref.watch(merchantNormalizationServiceProvider);
+  final llmService = ref.watch(llmExtractionServiceProvider);
+  final budgetService = ref.watch(budgetServiceProvider);
+  final reconciliationService = ref.watch(transactionReconciliationServiceProvider);
+  final accountsDebtService = ref.watch(accountsDebtServiceProvider);
+  return AssistantService(
+    isar,
+    barcodeService,
+    subscriptionService,
+    categorizationService,
+    merchantService,
+    llmService,
+    budgetService,
+    reconciliationService,
+    accountsDebtService,
+  );
+});
+
 // Receipt extraction service provider
 final receiptExtractionServiceProvider =
     Provider<ReceiptExtractionService>((ref) {
   final merchantService = ref.watch(merchantNormalizationServiceProvider);
   final llmService = ref.watch(llmExtractionServiceProvider);
+  final barcodeService = ref.watch(barcodeProductServiceProvider);
 
-  return ReceiptExtractionService(merchantService, llmService);
+  return ReceiptExtractionService(merchantService, llmService, barcodeService);
 });
 
 // Insights service provider
@@ -77,6 +124,29 @@ final dataExportServiceProvider = Provider<DataExportService>((ref) {
 final budgetServiceProvider = Provider<BudgetService>((ref) {
   final isar = ref.watch(isarProvider);
   return BudgetService(isar);
+});
+
+// Transaction reconciliation service (links receipts <-> bank statements + photos)
+final transactionReconciliationServiceProvider =
+    Provider<TransactionReconciliationService>((ref) {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  return TransactionReconciliationService(prefs);
+});
+
+// Bank statement parser & subscription/expenditure importer provider
+final bankStatementServiceProvider = Provider<BankStatementService>((ref) {
+  final isar = ref.watch(isarProvider);
+  final merchantService = ref.watch(merchantNormalizationServiceProvider);
+  final categorizationService = ref.watch(categorizationServiceProvider);
+  final subscriptionService = ref.watch(subscriptionIntelligenceServiceProvider);
+  final reconciliationService = ref.watch(transactionReconciliationServiceProvider);
+  return BankStatementService(
+    isar,
+    merchantService,
+    categorizationService,
+    subscriptionService,
+    reconciliationService,
+  );
 });
 
 // Transactions stream provider
@@ -128,6 +198,25 @@ final categoriesProvider = StreamProvider<List<CategoryModel>>((ref) {
   final isar = ref.watch(isarProvider);
 
   return isar.categoryModels.where().sortByOrder().watch(fireImmediately: true);
+});
+
+// Line items for a specific saved receipt transaction
+final lineItemsForTransactionProvider =
+    FutureProvider.family<List<ReceiptLineItemModel>, int>(
+        (ref, transactionId) async {
+  final isar = ref.watch(isarProvider);
+  return isar.receiptLineItemModels
+      .filter()
+      .transactionIdEqualTo(transactionId)
+      .sortByOrder()
+      .findAll();
+});
+
+// Stream of all saved receipt line items (enables item-level transaction search)
+final allLineItemsProvider =
+    StreamProvider<List<ReceiptLineItemModel>>((ref) {
+  final isar = ref.watch(isarProvider);
+  return isar.receiptLineItemModels.where().watch(fireImmediately: true);
 });
 
 // Recent transactions (last 30 days)

@@ -13,6 +13,9 @@ import 'package:pennypilot/src/presentation/screens/auth/connect_email_screen.da
 import 'package:pennypilot/src/presentation/screens/transactions/add_transaction_sheet.dart';
 import 'package:pennypilot/src/presentation/screens/subscriptions/add_subscription_sheet.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
+import 'package:pennypilot/src/presentation/screens/accounts/accounts_debt_screen.dart';
+import 'package:pennypilot/src/presentation/screens/assistant/assistant_screen.dart';
 import 'package:pennypilot/src/presentation/widgets/status_dialogs.dart';
 import 'package:pennypilot/src/presentation/providers/email_provider.dart';
 import 'package:pennypilot/src/presentation/screens/subscriptions/subscription_intelligence_dashboard.dart';
@@ -77,15 +80,20 @@ GoRouter router(RouterRef ref) {
             builder: (context, state) => const InsightsScreen(),
           ),
           GoRoute(
-            path: '/settings',
-            builder: (context, state) => const SettingsScreen(),
-          ),
-          GoRoute(
             path: '/intelligence',
             builder: (context, state) =>
                 const SubscriptionIntelligenceDashboard(),
           ),
+          GoRoute(
+            path: '/assistant',
+            builder: (context, state) => const AssistantScreen(),
+          ),
         ],
+      ),
+      GoRoute(
+        path: '/settings',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SettingsScreen(),
       ),
     ],
   );
@@ -122,18 +130,10 @@ class DashboardShell extends ConsumerWidget {
                     icon: const Icon(Icons.subscriptions_outlined),
                     selectedIcon: const Icon(Icons.subscriptions),
                     label: Text(l10n.subs)),
-                NavigationRailDestination(
-                    icon: const Icon(Icons.insights_outlined),
-                    selectedIcon: const Icon(Icons.insights),
-                    label: Text(l10n.insights)),
-                NavigationRailDestination(
-                    icon: const Icon(Icons.psychology_outlined),
-                    selectedIcon: const Icon(Icons.psychology),
-                    label: const Text('Intelligence')),
-                NavigationRailDestination(
-                    icon: const Icon(Icons.settings_outlined),
-                    selectedIcon: const Icon(Icons.settings),
-                    label: Text(l10n.settings)),
+                const NavigationRailDestination(
+                    icon: Icon(Icons.auto_awesome_outlined),
+                    selectedIcon: Icon(Icons.auto_awesome),
+                    label: Text('Assistant')),
               ],
             ),
           Expanded(child: child),
@@ -157,21 +157,13 @@ class DashboardShell extends ConsumerWidget {
                     icon: const Icon(Icons.subscriptions_outlined),
                     selectedIcon: const Icon(Icons.subscriptions),
                     label: l10n.subs),
-                NavigationDestination(
-                    icon: const Icon(Icons.insights_outlined),
-                    selectedIcon: const Icon(Icons.insights),
-                    label: l10n.insights),
-                NavigationDestination(
-                    icon: const Icon(Icons.psychology_outlined),
-                    selectedIcon: const Icon(Icons.psychology),
-                    label: 'Intelligence'),
-                NavigationDestination(
-                    icon: const Icon(Icons.settings_outlined),
-                    selectedIcon: const Icon(Icons.settings),
-                    label: l10n.settings),
+                const NavigationDestination(
+                    icon: Icon(Icons.auto_awesome_outlined),
+                    selectedIcon: Icon(Icons.auto_awesome),
+                    label: 'Assistant'),
               ],
             ),
-      floatingActionButton: selectedIndex < 5
+      floatingActionButton: selectedIndex < 3
           ? FloatingActionButton(
               onPressed: () => _showActionMenu(context, ref),
               child: const Icon(Icons.add),
@@ -183,11 +175,15 @@ class DashboardShell extends ConsumerWidget {
   static int _calculateSelectedIndex(BuildContext context) {
     final String location = GoRouterState.of(context).uri.path;
     if (location.startsWith('/dashboard')) return 0;
-    if (location.startsWith('/transactions')) return 1;
-    if (location.startsWith('/subscriptions')) return 2;
-    if (location.startsWith('/insights')) return 3;
-    if (location.startsWith('/intelligence')) return 4;
-    if (location.startsWith('/settings')) return 5;
+    if (location.startsWith('/transactions') ||
+        location.startsWith('/insights')) {
+      return 1;
+    }
+    if (location.startsWith('/subscriptions') ||
+        location.startsWith('/intelligence')) {
+      return 2;
+    }
+    if (location.startsWith('/assistant')) return 3;
     return 0;
   }
 
@@ -203,23 +199,17 @@ class DashboardShell extends ConsumerWidget {
         context.go('/subscriptions');
         break;
       case 3:
-        context.go('/insights');
-        break;
-      case 4:
-        context.go('/intelligence');
-        break;
-      case 5:
-        context.go('/settings');
+        context.go('/assistant');
         break;
     }
   }
 
-  void _showActionMenu(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
+  void _showActionMenu(BuildContext parentContext, WidgetRef ref) {
+    final l10n = AppLocalizations.of(parentContext)!;
 
     showModalBottomSheet(
-      context: context,
-      builder: (context) => SafeArea(
+      context: parentContext,
+      builder: (sheetContext) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 20),
           child: Column(
@@ -229,12 +219,12 @@ class DashboardShell extends ConsumerWidget {
                 leading: const Icon(Icons.receipt_long),
                 title: Text(l10n.addEntry),
                 onTap: () {
-                  Navigator.pop(context);
+                  Navigator.pop(sheetContext);
                   showModalBottomSheet(
-                    context: context,
+                    context: parentContext,
                     isScrollControlled: true,
                     useSafeArea: true,
-                    builder: (context) => const AddTransactionSheet(),
+                    builder: (_) => const AddTransactionSheet(),
                   );
                 },
               ),
@@ -242,12 +232,12 @@ class DashboardShell extends ConsumerWidget {
                 leading: const Icon(Icons.subscriptions),
                 title: Text(l10n.addSubscription),
                 onTap: () {
-                  Navigator.pop(context);
+                  Navigator.pop(sheetContext);
                   showModalBottomSheet(
-                    context: context,
+                    context: parentContext,
                     isScrollControlled: true,
                     useSafeArea: true,
-                    builder: (context) => const AddSubscriptionSheet(),
+                    builder: (_) => const AddSubscriptionSheet(),
                   );
                 },
               ),
@@ -255,20 +245,43 @@ class DashboardShell extends ConsumerWidget {
                 leading: const Icon(Icons.document_scanner),
                 title: Text(l10n.scanReceipt),
                 onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
+                  Navigator.pop(sheetContext);
+                  Navigator.of(parentContext, rootNavigator: true).push(
                     MaterialPageRoute(
-                        builder: (context) => const ReceiptScanScreen()),
+                        builder: (_) => const ReceiptScanScreen()),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.account_balance_outlined),
+                title: const Text('Import Bank Statement'),
+                subtitle: const Text('CSV, PDF, or statement screenshot'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  Navigator.of(parentContext, rootNavigator: true).push(
+                    MaterialPageRoute(
+                        builder: (_) => const BankStatementImportScreen()),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.account_balance_wallet_outlined),
+                title: const Text('Accounts, Family Debt & APR'),
+                subtitle: const Text('Balances, APR & payoff recommendations'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  Navigator.of(parentContext, rootNavigator: true).push(
+                    MaterialPageRoute(
+                        builder: (_) => const AccountsDebtScreen()),
                   );
                 },
               ),
               ListTile(
                 leading: const Icon(Icons.sync),
                 title: Text(l10n.scanEmails),
-                onTap: () async {
-                  Navigator.pop(context);
-                  _performEmailScan(context, ref);
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _performEmailScan(parentContext, ref);
                 },
               ),
             ],
@@ -279,30 +292,44 @@ class DashboardShell extends ConsumerWidget {
   }
 
   Future<void> _performEmailScan(BuildContext context, WidgetRef ref) async {
+    if (!context.mounted) return;
     final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    final errorColor = Theme.of(context).colorScheme.error;
+    BuildContext? loadingDialogContext;
+
     try {
       showDialog(
         context: context,
         barrierDismissible: false,
-        builder: (context) => const ScanningDialog(),
+        builder: (dialogCtx) {
+          loadingDialogContext = dialogCtx;
+          return const ScanningDialog();
+        },
       );
 
       final count = await ref.read(emailServiceProvider).scanEmails();
 
+      if (loadingDialogContext != null && loadingDialogContext!.mounted) {
+        Navigator.of(loadingDialogContext!).pop();
+      }
+      loadingDialogContext = null;
+
       if (context.mounted) {
-        Navigator.of(context).pop();
         showDialog(
           context: context,
-          builder: (context) => SuccessDialog(count: count),
+          builder: (_) => SuccessDialog(count: count),
         );
       }
     } catch (e) {
+      if (loadingDialogContext != null && loadingDialogContext!.mounted) {
+        Navigator.of(loadingDialogContext!).pop();
+      }
       if (context.mounted) {
-        Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           SnackBar(
             content: Text(l10n.errorScanning(e.toString())),
-            backgroundColor: Theme.of(context).colorScheme.error,
+            backgroundColor: errorColor,
           ),
         );
       }

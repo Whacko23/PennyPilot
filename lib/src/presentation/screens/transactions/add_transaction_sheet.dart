@@ -8,6 +8,7 @@ import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
 
 import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
+import 'package:pennypilot/src/services/currency_api_service.dart';
 
 class AddTransactionSheet extends ConsumerStatefulWidget {
   const AddTransactionSheet({super.key});
@@ -54,19 +55,21 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   void initState() {
     super.initState();
     _selectedDate = DateTime.now();
-    // Initialize with default currency, will be updated in build/didChangeDependencies if needed
   }
 
-// ...
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _merchantController.dispose();
+    super.dispose();
+  }
 
   Future<void> _saveTransaction() async {
     if (!_formKey.currentState!.validate()) return;
 
-    // Check if currency conversion is needed and rates are available
-    if (_convertedAmount == null &&
-        _selectedCurrency != ref.read(appStateProvider).currencyCode) {
-      // Fallback if conversion didn't happen for some reason, though UI should handle it
-    }
+    final enteredAmount = double.tryParse(
+        _amountController.text.replaceAll(RegExp(r'[^0-9.]'), ''));
+    if (enteredAmount == null) return;
 
     setState(() => _isLoading = true);
 
@@ -74,9 +77,6 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
       final isar = ref.read(isarProvider);
 
       final preferredCurrency = ref.read(appStateProvider).currencyCode;
-
-      final enteredAmount = double.parse(
-          _amountController.text.replaceAll(RegExp(r'[^0-9.]'), ''));
       final finalAmount =
           (_selectedCurrency != preferredCurrency && _convertedAmount != null)
               ? _convertedAmount!
@@ -147,10 +147,12 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     // To convert FROM _selectedCurrency TO defaultCurrency:
     // Amount / Rate(_selectedCurrency) * Rate(defaultCurrency)
 
-    final fromRate = rates[_selectedCurrency]?.toDouble();
-    final toRate = rates[defaultCurrency]?.toDouble();
+    final fromVal = rates[_selectedCurrency];
+    final toVal = rates[defaultCurrency];
+    final fromRate = (fromVal is num) ? fromVal.toDouble() : null;
+    final toRate = (toVal is num) ? toVal.toDouble() : null;
 
-    if (fromRate != null && toRate != null) {
+    if (fromRate != null && fromRate > 0 && toRate != null && toRate > 0) {
       setState(() {
         _convertedAmount = amount / fromRate * toRate;
       });
@@ -169,38 +171,46 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     _selectedCurrency ??= defaultCurrency;
 
     final exchangeRatesAsync = ref.watch(exchangeRatesProvider);
+    final rawRates =
+        exchangeRatesAsync.valueOrNull ?? CurrencyApiService.fallbackRates;
+    final rates = <String, double>{
+      for (final entry in rawRates.entries)
+        if (entry.value is num && (entry.value as num) > 0)
+          entry.key: (entry.value as num).toDouble(),
+    };
+    if (!rates.containsKey(_selectedCurrency)) {
+      rates[_selectedCurrency!] =
+          CurrencyApiService.fallbackRates[_selectedCurrency!] ?? 1.0;
+    }
 
-    return Container(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Handle bar
-          Center(
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              width: 32,
-              height: 4,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.onSurfaceVariant.withAlpha(102),
-                borderRadius: BorderRadius.circular(2),
+    return Material(
+      color: theme.colorScheme.surface,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Handle bar
+              Center(
+                child: Container(
+                  margin: const EdgeInsets.symmetric(vertical: 12),
+                  width: 32,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.onSurfaceVariant.withAlpha(102),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
               ),
-            ),
-          ),
-
-          exchangeRatesAsync.when(
-            loading: () => const LinearProgressIndicator(),
-            error: (err, stack) =>
-                const SizedBox.shrink(), // Fail silently or show error
-            data: (rates) {
-              return Padding(
+              if (exchangeRatesAsync.isLoading)
+                const LinearProgressIndicator(minHeight: 2),
+              Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
                 child: Form(
                   key: _formKey,
@@ -454,10 +464,10 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                     ],
                   ),
                 ),
-              );
-            },
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

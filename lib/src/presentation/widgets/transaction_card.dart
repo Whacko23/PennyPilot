@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:pennypilot/src/data/database/app_database.dart';
+import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/widgets/amount_display.dart';
 import 'package:pennypilot/src/presentation/widgets/confidence_badge.dart';
 import 'package:intl/intl.dart';
 
 /// Enhanced transaction card with confidence indicators and line items
 class TransactionCard extends StatefulWidget {
-  final Transaction transaction;
+  final TransactionModel transaction;
   final VoidCallback? onTap;
   final bool showConfidence;
   final bool expandable;
+  final bool isReconciled;
 
   const TransactionCard({
     super.key,
@@ -17,6 +18,7 @@ class TransactionCard extends StatefulWidget {
     this.onTap,
     this.showConfidence = true,
     this.expandable = true,
+    this.isReconciled = false,
   });
 
   @override
@@ -63,7 +65,7 @@ class _TransactionCardState extends State<TransactionCard>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dateFormat = DateFormat('MMM d, y');
-    final isIncome = widget.transaction.kind == 0; // 0: income, 1: expense
+    final isIncome = widget.transaction.kind == TransactionKind.income;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -120,16 +122,24 @@ class _TransactionCardState extends State<TransactionCard>
                                       .withValues(alpha: 0.7),
                                 ),
                               ),
-                              // if (widget.transaction.categoryId != null) ...[
-                              //   _buildCategoryPoint(theme),
-                              //   Text(
-                              //     'Category', // Placeholder
-                              //     style: theme.textTheme.labelSmall?.copyWith(
-                              //       color: theme.colorScheme.secondary,
-                              //       fontWeight: FontWeight.w600,
-                              //     ),
-                              //   ),
-                              // ],
+                              if (widget.isReconciled) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: Colors.green.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    'Linked',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: Colors.green.shade800,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ],
@@ -202,7 +212,7 @@ class _TransactionCardState extends State<TransactionCard>
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: ConfidenceBadge(
-              level: widget.transaction.extractionConfidence.toString(),
+              level: widget.transaction.extractionConfidence.name,
               compact: true,
             ),
           ),

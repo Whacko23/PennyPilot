@@ -1,0 +1,300 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:isar/isar.dart';
+import 'package:pennypilot/src/data/local/database_service.dart';
+import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
+import 'package:pennypilot/src/data/models/transaction_model.dart';
+import 'package:pennypilot/src/services/accounts_debt_service.dart';
+import 'package:pennypilot/src/services/assistant_service.dart';
+import 'package:pennypilot/src/services/backup_service.dart';
+import 'package:pennypilot/src/services/bank_statement_service.dart';
+import 'package:pennypilot/src/services/barcode_product_service.dart';
+import 'package:pennypilot/src/services/budget_service.dart';
+import 'package:pennypilot/src/services/categorization_service.dart';
+import 'package:pennypilot/src/services/merchant_normalization_service.dart';
+import 'package:pennypilot/src/services/subscription_intelligence_service.dart';
+import 'package:pennypilot/src/services/transaction_reconciliation_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  late Directory tempDir;
+  late DatabaseService dbService;
+  late Isar isar;
+  late SharedPreferences prefs;
+  late AccountsDebtService accountsService;
+  late AssistantService assistantService;
+  late BankStatementService bankService;
+  late BarcodeProductService barcodeService;
+  late TransactionReconciliationService reconciliationService;
+
+  setUpAll(() async {
+    await Isar.initializeIsarCore(download: true);
+  });
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+    tempDir = await Directory.systemTemp.createTemp('pennypilot_debt_test');
+    dbService = DatabaseService(tempDir.path);
+    isar = await dbService.db;
+
+    final merchantService = MerchantNormalizationService(isar);
+    final catService = CategorizationService(isar);
+    await catService.initializeDefaultCategories();
+    final subService = SubscriptionIntelligenceService(isar, catService);
+    barcodeService = BarcodeProductService(prefs);
+    reconciliationService = TransactionReconciliationService(prefs);
+    accountsService = AccountsDebtService(prefs);
+    bankService = BankStatementService(
+      isar,
+      merchantService,
+      catService,
+      subService,
+      reconciliationService,
+    );
+    assistantService = AssistantService(
+      isar,
+      barcodeService,
+      subService,
+      catService,
+      merchantService,
+      null,
+      BudgetService(isar),
+      reconciliationService,
+      accountsService,
+    );
+  });
+
+  tearDown(() async {
+    await isar.close(deleteFromDisk: true);
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  group('AccountsDebtService multi-person debt, APR & payoff planner', () {
+    test(
+        'tracks family cash & debt, weighted APR, and compares Avalanche vs Snowball vs Minimum',
+        () async {
+      await accountsService.upsertAccount(
+        ownerName: 'Me',
+        ownerRelation: 'Self',
+        accountName: 'Chase Checking',
+        type: FinancialAccountType.checking,
+        balance: 3500.0,
+      );
+      await accountsService.upsertAccount(
+        ownerName: 'Me',
+        ownerRelation: 'Self',
+        accountName: 'Chase Sapphire',
+        type: FinancialAccountType.creditCard,
+        balance: 2500.0,
+        aprPercent: 24.0,
+        minMonthlyPayment: 75.0,
+        creditLimit: 5000.0,
+      );
+      await accountsService.upsertAccount(
+        ownerName: 'Sarah',
+        ownerRelation: 'Spouse',
+        accountName: 'Target Card',
+        type: FinancialAccountType.creditCard,
+        balance: 600.0,
+        aprPercent: 18.0,
+        minMonthlyPayment: 30.0,
+        creditLimit: 2000.0,
+      );
+      await accountsService.upsertAccount(
+        ownerName: 'Mom',
+        ownerRelation: 'Parent',
+        accountName: 'Auto Loan',
+        type: FinancialAccountType.autoLoan,
+        balance: 5000.0,
+        aprPercent: 6.0,
+        minMonthlyPayment: 180.0,
+      );
+
+      final household = accountsService.summarize();
+      expect(household.totalCash, closeTo(3500.0, 0.01));
+      expect(household.totalDebt, closeTo(8100.0, 0.01));
+      expect(household.netPosition, closeTo(-4600.0, 0.01));
+      // Weighted APR = (2500*24 + 600*18 + 5000*6) / 8100 = 100800 / 8100 = 12.444%
+      expect(household.weightedApr, closeTo(12.444, 0.01));
+      // Monthly interest = (2500*0.24 + 600*0.18 + 5000*0.06)/12 = 1008/12 = 84.0
+      expect(household.monthlyInterestCost, closeTo(84.0, 0.01));
+      expect(household.creditUtilizationPercent, closeTo((3100 / 7000) * 100, 0.1));
+      expect(household.people.length, 3);
+
+      // Per-person filter
+      final sarah = accountsService.summarize(ownerFilter: 'Sarah');
+      expect(sarah.totalDebt, closeTo(600.0, 0.01));
+      expect(sarah.weightedApr, closeTo(18.0, 0.01));
+
+      final rec = accountsService.buildRecommendation(
+        strategy: PayoffStrategy.avalanche,
+        extraMonthlyPayment: 200.0,
+        useExcessCash: true,
+        emergencyBuffer: 1000.0,
+      );
+
+      // Avalanche prioritizes 24% APR Chase Sapphire first
+      expect(rec.avalanchePlan.firstTarget!.account.accountName, 'Chase Sapphire');
+      // Snowball prioritizes $600 Target Card first
+      expect(rec.snowballPlan.firstTarget!.account.accountName, 'Target Card');
+      // Avalanche saves at least as much or more interest than Snowball and beats minimum-only
+      expect(rec.avalanchePlan.totalInterestPaid,
+          lessThanOrEqualTo(rec.snowballPlan.totalInterestPaid + 0.01));
+      expect(rec.avalanchePlan.totalInterestPaid,
+          lessThan(rec.minimumBaseline.totalInterestPaid));
+      expect(rec.suggestedLumpSumFromCash, closeTo(2500.0, 0.01));
+      expect(rec.avalanchePlan.firstTarget!.paidOffMonth, 0);
+      expect(rec.avalanchePlan.schedule.first.reason, startsWith('Highest APR'));
+      expect(
+        rec.avalanchePlan.schedule[1].reason,
+        isNot(contains('Highest APR')),
+      );
+      expect(
+        rec.snowballPlan.schedule[1].reason,
+        isNot(contains('Smallest balance')),
+      );
+    });
+  });
+
+  group('BankStatementService metadata extraction & BackupService v3 restore',
+      () {
+    test('extracts ending balance, APR, min payment and credit limit from statement',
+        () async {
+      const statementText = '''
+Chase Sapphire Credit Card Statement
+Ending Balance: \$2,450.75
+Purchase APR: 24.99%
+Credit Limit: \$6,000.00
+Minimum Payment Due: \$65.00
+11/10/2026 WHOLE FOODS MARKET -54.20
+11/18/2026 NETFLIX.COM -15.99
+''';
+      final res = await bankService.parseStatementText(
+        statementText,
+        sourceName: 'chase_sapphire_nov.pdf',
+      );
+      expect(res.statementMetadata, isNotNull);
+      expect(res.statementMetadata!.endingBalance, closeTo(2450.75, 0.01));
+      expect(res.statementMetadata!.aprPercent, closeTo(24.99, 0.01));
+      expect(res.statementMetadata!.minimumPayment, closeTo(65.0, 0.01));
+      expect(res.statementMetadata!.creditLimit, closeTo(6000.0, 0.01));
+      expect(res.statementMetadata!.suggestedAccountType,
+          FinancialAccountType.creditCard);
+    });
+
+    test('exports and restores full v3 JSON backup including financial accounts',
+        () async {
+      final txId = await isar.writeTxn(() async {
+        final id = await isar.transactionModels.put(TransactionModel()
+          ..merchantName = 'Walmart'
+          ..amount = 16.57
+          ..date = DateTime(2026, 11, 20)
+          ..kind = TransactionKind.expense
+          ..origin = TransactionOrigin.imported
+          ..hasLineItems = true
+          ..createdAt = DateTime.now());
+        await isar.receiptLineItemModels.put(ReceiptLineItemModel()
+          ..transactionId = id
+          ..description = 'Great Value Milk'
+          ..amount = 3.68
+          ..type = LineItemType.item
+          ..order = 0
+          ..createdAt = DateTime.now());
+        return id;
+      });
+      await reconciliationService.markBankStatementLinked(
+        transactionId: txId,
+        statementSource: 'checking.csv',
+        rawDescriptor: 'WM SUPERCENTER',
+        postedDate: DateTime(2026, 11, 21),
+        alsoHasReceipt: true,
+        existingMerchant: 'Walmart',
+        existingDate: DateTime(2026, 11, 20),
+      );
+      await accountsService.upsertAccount(
+        ownerName: 'Mom',
+        ownerRelation: 'Parent',
+        accountName: 'Discover Card',
+        type: FinancialAccountType.creditCard,
+        balance: 1400.0,
+        aprPercent: 21.5,
+      );
+
+      final backup = BackupService(
+        null,
+        isar,
+        barcodeService,
+        reconciliationService,
+        prefs,
+        accountsService,
+      );
+
+      final outFile = File('${tempDir.path}/backup_test.json');
+      final exported =
+          await backup.exportFullBackupJson(share: false, outputDir: tempDir);
+      await exported.copy(outFile.path);
+
+      await backup.nuclearWipe();
+      expect(await isar.transactionModels.count(), 0);
+      expect(accountsService.getAccounts(), isEmpty);
+
+      final restored =
+          await backup.restoreFullBackupJson(outFile, clearExisting: false);
+      expect(restored.transactionsRestored, 1);
+      expect(restored.lineItemsRestored, 1);
+      expect(restored.accountsRestored, 1);
+      expect(accountsService.getAccounts().first.ownerName, 'Mom');
+      expect(accountsService.getAccounts().first.aprPercent, closeTo(21.5, 0.01));
+
+      final restoredTxs = await isar.transactionModels.where().findAll();
+      expect(restoredTxs.length, 1);
+      expect(reconciliationService.getLink(restoredTxs.first.id)?.isFullyReconciled,
+          isTrue);
+    });
+  });
+
+  group('AssistantService multi-person debt & payoff commands', () {
+    test('adds family accounts & debts, updates balance, and gives payoff advice',
+        () async {
+      final r1 = await assistantService
+          .handleRequest('Add my Chase checking balance \$3,500');
+      expect(r1.text, contains('Chase Checking'));
+      expect(r1.text, contains('3500.00'));
+
+      final r2 = await assistantService
+          .handleRequest("Add Sarah's Visa card \$2,400 at 24.9% APR");
+      expect(r2.text, contains("Sarah's Visa Card"));
+      expect(r2.text, contains('24.90% APR'));
+
+      final r3 = await assistantService.handleRequest(
+          "Add Mom's auto loan \$8,500 at 6.5% APR minimum \$220");
+      expect(r3.text, contains("Mom's Auto Loan"));
+      expect(r3.text, contains('6.50% APR'));
+
+      final r4 = await assistantService
+          .handleRequest('Update Chase checking balance to \$4,200');
+      expect(r4.text, contains('4200.00'));
+
+      final sarahQuery =
+          await assistantService.handleRequest('How much debt does Sarah have?');
+      expect(sarahQuery.text, contains('Sarah'));
+      expect(sarahQuery.text, contains('2400.00'));
+
+      final payoffQuery =
+          await assistantService.handleRequest('What should I pay off first?');
+      expect(payoffQuery.text, contains('Pay'));
+      expect(payoffQuery.text, contains('24.90%'));
+
+      final familyQuery = await assistantService
+          .handleRequest('How much debt does family have?');
+      expect(familyQuery.text, contains('Household'));
+      expect(familyQuery.text, contains('10900.00'));
+      expect(familyQuery.text, contains('Sarah'));
+      expect(familyQuery.text, contains('Mom'));
+    });
+  });
+}

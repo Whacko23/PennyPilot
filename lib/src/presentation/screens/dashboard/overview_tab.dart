@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pennypilot/src/presentation/providers/transactions_provider.dart';
-import 'package:pennypilot/src/presentation/providers/subscriptions_provider.dart';
+import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/add_transaction_sheet.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/transaction_details_screen.dart';
+import 'package:pennypilot/src/presentation/screens/subscriptions/subscription_details_screen.dart';
 import 'package:pennypilot/src/presentation/widgets/transaction_shimmer.dart';
+import 'package:pennypilot/src/presentation/widgets/accounts_debt_summary_card.dart';
 import 'package:pennypilot/src/presentation/widgets/categories_scroller.dart';
 import 'package:pennypilot/src/presentation/widgets/safe_to_spend.dart';
 import 'package:pennypilot/src/presentation/widgets/spending_pulse_chart.dart';
@@ -54,6 +58,16 @@ class OverviewTab extends ConsumerWidget {
                         TextStyle(color: theme.colorScheme.onTertiaryContainer),
                   ),
                 ),
+              IconButton(
+                icon: const Icon(Icons.insights_outlined),
+                tooltip: l10n.insights,
+                onPressed: () => context.push('/insights'),
+              ),
+              IconButton(
+                icon: const Icon(Icons.settings_outlined),
+                tooltip: l10n.settings,
+                onPressed: () => context.push('/settings'),
+              ),
             ],
           ),
           SliverPadding(
@@ -62,6 +76,8 @@ class OverviewTab extends ConsumerWidget {
               delegate: SliverChildListDelegate([
                 const SizedBox(height: 8),
                 const SpendingSummaryCard(),
+                const SizedBox(height: 16),
+                const AccountsDebtSummaryCard(),
                 const SizedBox(height: 16),
                 const SafeToSpend(),
 
@@ -99,7 +115,16 @@ class OverviewTab extends ConsumerWidget {
                                 transaction: t,
                                 expandable: false,
                                 showConfidence: false,
-                                onTap: () => context.go('/transactions'),
+                                onTap: () => Navigator.of(
+                                  context,
+                                  rootNavigator: true,
+                                ).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => TransactionDetailsScreen(
+                                      transaction: t,
+                                    ),
+                                  ),
+                                ),
                               ))
                           .toList(),
                     );
@@ -137,6 +162,16 @@ class OverviewTab extends ConsumerWidget {
                                 .inDays +
                             1;
                         return ListTile(
+                          onTap: () => Navigator.of(
+                            context,
+                            rootNavigator: true,
+                          ).push(
+                            MaterialPageRoute(
+                              builder: (_) => SubscriptionDetailsScreen(
+                                subscription: s,
+                              ),
+                            ),
+                          ),
                           leading: Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
@@ -284,7 +319,7 @@ class OverviewTab extends ConsumerWidget {
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                Icons.email_outlined,
+                Icons.receipt_long_outlined,
                 size: 32,
                 color: Theme.of(context).colorScheme.primary,
               ),
@@ -298,19 +333,42 @@ class OverviewTab extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              l10n.connectEmailDescription,
+              'Scan a receipt or add an entry to start tracking your spending locally.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
             ),
             const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: () {
-                context.push('/connect-email');
-              },
-              icon: const Icon(Icons.email),
-              label: Text(l10n.connectEmail),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.of(context, rootNavigator: true).push(
+                      MaterialPageRoute(
+                        builder: (context) => const ReceiptScanScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.document_scanner),
+                  label: Text(l10n.scanReceipt),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      useSafeArea: true,
+                      builder: (context) => const AddTransactionSheet(),
+                    );
+                  },
+                  icon: const Icon(Icons.add),
+                  label: Text(l10n.addEntry),
+                ),
+              ],
             ),
           ],
         ),

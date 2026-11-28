@@ -447,118 +447,67 @@ class _EmailScannerControlsScreenState
     }
   }
 
-  void _editSenderNotes(
-      BuildContext context, EmailSenderPreferenceModel sender) {
-    final controller = TextEditingController(text: sender.userNotes);
-    bool isSaving = false;
-
-    showDialog(
+  Future<void> _editSenderNotes(
+      BuildContext context, EmailSenderPreferenceModel sender) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final saved = await showDialog<bool>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Edit Notes'),
-          content: TextField(
-            controller: controller,
-            enabled: !isSaving,
-            decoration: const InputDecoration(
-              labelText: 'Notes',
-              hintText: 'Add notes about this sender...',
-            ),
-            maxLines: 3,
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSaving ? null : () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: isSaving
-                  ? null
-                  : () async {
-                      setDialogState(() => isSaving = true);
-                      try {
-                        final isar = ref.read(isarProvider);
-
-                        await isar.writeTxn(() async {
-                          sender.userNotes =
-                              controller.text.isEmpty ? null : controller.text;
-                          sender.updatedAt = DateTime.now();
-                          await isar.emailSenderPreferenceModels.put(sender);
-                        });
-
-                        if (context.mounted) {
-                          Navigator.pop(context);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Notes saved')),
-                          );
-                        }
-                      } catch (e) {
-                        debugPrint('Save notes fail: $e');
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Fixed-safe: $e')),
-                          );
-                        }
-                      } finally {
-                        if (context.mounted) {
-                          setDialogState(() => isSaving = false);
-                        }
-                      }
-                    },
-              child: isSaving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Text('Save'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _EditSenderNotesDialog(sender: sender),
     );
+    if (saved == true && mounted) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Notes saved')),
+      );
+    }
   }
 
   void _showDryRunDialog(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    BuildContext? loadingDialogContext;
+
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Icons.preview, size: 32),
-        title: const Text('Dry Run Preview'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'This will preview what would be scanned from your emails '
-              'without actually importing anything.',
-            ),
-            const SizedBox(height: 16),
-            const CircularProgressIndicator(),
-          ],
-        ),
-      ),
+      builder: (dialogCtx) {
+        loadingDialogContext = dialogCtx;
+        return AlertDialog(
+          icon: const Icon(Icons.preview, size: 32),
+          title: const Text('Dry Run Preview'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'This will preview what would be scanned from your emails '
+                'without actually importing anything.',
+              ),
+              const SizedBox(height: 16),
+              const CircularProgressIndicator(),
+            ],
+          ),
+        );
+      },
     );
 
     try {
       final emailService = ref.read(emailServiceProvider);
       final previewResults = await emailService.previewScan(limit: 5);
 
-      if (!context.mounted) return;
-      Navigator.pop(context); // Close loading dialog
+      if (loadingDialogContext != null && loadingDialogContext!.mounted) {
+        Navigator.pop(loadingDialogContext!);
+      }
+      loadingDialogContext = null;
 
+      if (!context.mounted) return;
       if (previewResults.isEmpty) {
-        if (!context.mounted) return;
         showDialog(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (dialogCtx) => AlertDialog(
             icon: const Icon(Icons.info_outline, size: 32),
             title: const Text('No Results'),
             content: const Text('No new receipt emails found to preview.'),
             actions: [
               FilledButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => Navigator.pop(dialogCtx),
                 child: const Text('OK'),
               ),
             ],
@@ -568,9 +517,11 @@ class _EmailScannerControlsScreenState
         _showPreviewResults(context, previewResults);
       }
     } catch (e) {
+      if (loadingDialogContext != null && loadingDialogContext!.mounted) {
+        Navigator.pop(loadingDialogContext!);
+      }
       if (!context.mounted) return;
-      Navigator.pop(context); // Close loading dialog
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text('Preview failed: $e'),
           backgroundColor: Colors.red,
@@ -608,7 +559,11 @@ class _EmailScannerControlsScreenState
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
                         leading: CircleAvatar(
-                          child: Text(tx.merchantName[0].toUpperCase()),
+                          child: Text(
+                            tx.merchantName.trim().isNotEmpty
+                                ? tx.merchantName.trim()[0].toUpperCase()
+                                : '?',
+                          ),
                         ),
                         title: Text(tx.merchantName),
                         subtitle: Text(dateFormat.format(tx.date)),
@@ -707,6 +662,91 @@ class _EmailScannerControlsScreenState
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EditSenderNotesDialog extends ConsumerStatefulWidget {
+  final EmailSenderPreferenceModel sender;
+
+  const _EditSenderNotesDialog({required this.sender});
+
+  @override
+  ConsumerState<_EditSenderNotesDialog> createState() =>
+      _EditSenderNotesDialogState();
+}
+
+class _EditSenderNotesDialogState
+    extends ConsumerState<_EditSenderNotesDialog> {
+  late final TextEditingController _controller;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.sender.userNotes);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+    try {
+      final isar = ref.read(isarProvider);
+      await isar.writeTxn(() async {
+        widget.sender.userNotes =
+            _controller.text.isEmpty ? null : _controller.text;
+        widget.sender.updatedAt = DateTime.now();
+        await isar.emailSenderPreferenceModels.put(widget.sender);
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      debugPrint('Save notes fail: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to save notes: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit Notes'),
+      content: TextField(
+        controller: _controller,
+        enabled: !_isSaving,
+        decoration: const InputDecoration(
+          labelText: 'Notes',
+          hintText: 'Add notes about this sender...',
+        ),
+        maxLines: 3,
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _isSaving ? null : _save,
+          child: _isSaving
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white),
+                )
+              : const Text('Save'),
+        ),
+      ],
     );
   }
 }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/data/models/category_model.dart';
+import 'package:pennypilot/src/data/models/transaction_model.dart';
 
 class CategoryPieChart extends ConsumerStatefulWidget {
   const CategoryPieChart({super.key});
@@ -100,10 +101,11 @@ class _CategoryPieChartState extends ConsumerState<CategoryPieChart> {
   }
 
   Map<String, _CategoryData> _processData(
-      List<dynamic> transactions, List<CategoryModel> categories) {
+      List<TransactionModel> transactions, List<CategoryModel> categories) {
     final Map<String, _CategoryData> result = {};
 
-    for (var t in transactions) {
+    for (final t in transactions) {
+      if (t.kind != TransactionKind.expense) continue;
       if (t.categoryId == null) continue;
 
       final category = categories.firstWhere(

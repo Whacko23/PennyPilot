@@ -74,7 +74,7 @@ class PrivacySecurityScreen extends ConsumerWidget {
                     color: theme.colorScheme.primary,
                   ),
                 ),
-                error: (_, __) => SwitchListTile(
+                error: (_, _) => SwitchListTile(
                   title: Text(l10n.biometricLock),
                   subtitle: Text(l10n.biometricLockUnavailableSubtitle),
                   value: isBiometric,
@@ -164,27 +164,28 @@ class PrivacySecurityScreen extends ConsumerWidget {
 
   void _showWipeConfirmation(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         bool isLoading = false;
         return StatefulBuilder(
-          builder: (context, setState) => AlertDialog(
+          builder: (dialogContext, setDialogState) => AlertDialog(
             title: Text(l10n.wipeConfirmTitle),
             content: Text(l10n.wipeConfirmBody),
             actions: [
               TextButton(
-                onPressed: isLoading ? null : () => Navigator.pop(context),
+                onPressed: isLoading ? null : () => Navigator.pop(dialogContext),
                 child: Text(l10n.wipeCancel),
               ),
               FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: Theme.of(context).colorScheme.error,
+                  backgroundColor: Theme.of(dialogContext).colorScheme.error,
                 ),
                 onPressed: isLoading
                     ? null
                     : () async {
-                        setState(() => isLoading = true);
+                        setDialogState(() => isLoading = true);
                         try {
                           await ref.read(backupServiceProvider).nuclearWipe();
                           await ref
@@ -206,26 +207,20 @@ class PrivacySecurityScreen extends ConsumerWidget {
                           await ref
                               .read(secureStorageServiceProvider.notifier)
                               .deleteAll();
-                          if (context.mounted) {
-                            Navigator.pop(context);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(l10n.wipeSuccessMessage)),
-                            );
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
                           }
+                          messenger.showSnackBar(
+                            SnackBar(content: Text(l10n.wipeSuccessMessage)),
+                          );
                         } catch (e) {
                           debugPrint('Nuclear wipe failed: $e');
-                          if (context.mounted) {
-                            Navigator.pop(
-                                context); // Close dialog on error too? Or stay? Stay is better but maybe button enables again.
-                            // Actually if I pop, user can try again.
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Fixed-safe: $e')),
-                            );
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
                           }
-                        } finally {
-                          if (context.mounted) {
-                            setState(() => isLoading = false);
-                          }
+                          messenger.showSnackBar(
+                            SnackBar(content: Text('Wipe failed: $e')),
+                          );
                         }
                       },
                 child: isLoading

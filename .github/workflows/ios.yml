@@ -1,0 +1,50 @@
+name: iOS Build Check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'lib/**'
+      - 'ios/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/ios.yml'
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Get Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze & Test
+        run: |
+          flutter analyze
+          flutter test --no-pub
+
+      - name: Build unsigned iOS release bundle & package .ipa
+        run: |
+          flutter build ios --release --no-codesign
+          rm -rf Payload build/ios/ipa
+          mkdir -p Payload build/ios/ipa
+          cp -a build/ios/iphoneos/Runner.app Payload/
+          zip -qry build/ios/ipa/PennyPilot-unsigned.ipa Payload
+          rm -rf Payload
+
+      - name: Upload unsigned .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: PennyPilot-iOS-unsigned
+          path: build/ios/ipa/PennyPilot-unsigned.ipa
+          retention-days: 14

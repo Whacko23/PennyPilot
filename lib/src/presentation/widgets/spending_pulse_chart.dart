@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
-import 'package:pennypilot/src/presentation/providers/transactions_provider.dart';
+import 'package:pennypilot/src/data/models/transaction_model.dart';
+import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:intl/intl.dart';
 
 class SpendingPulseChart extends ConsumerWidget {
@@ -33,8 +34,9 @@ class SpendingPulseChart extends ConsumerWidget {
                     .subtract(Duration(days: i));
                 daily[d] = 0;
               }
-              // Aggregate transactions by date
+              // Aggregate expense transactions by date
               for (final t in transactions) {
+                if (t.kind != TransactionKind.expense) continue;
                 final dateKey = DateTime(t.date.year, t.date.month, t.date.day);
                 if (daily.containsKey(dateKey)) {
                   daily[dateKey] = (daily[dateKey] ?? 0) + t.amount;

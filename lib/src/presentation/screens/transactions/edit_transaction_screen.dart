@@ -83,9 +83,12 @@ class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
 
     try {
       // Create updated transaction
+      final parsedAmount = double.parse(
+        _amountController.text.trim().replaceAll(RegExp(r'[^0-9.]'), ''),
+      );
       final updatedTransaction = widget.transaction
         ..merchantName = _merchantController.text.trim()
-        ..amount = double.parse(_amountController.text)
+        ..amount = parsedAmount
         ..date = _selectedDate
         ..category = _selectedCategory
         ..notes = _notesController.text.trim().isEmpty

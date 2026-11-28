@@ -500,98 +500,10 @@ class SubscriptionDetailsScreen extends ConsumerWidget {
   }
 
   void _showEditDialog(BuildContext context, WidgetRef ref) {
-    final nameController =
-        TextEditingController(text: subscription.serviceName);
-    final amountController =
-        TextEditingController(text: subscription.amount.toString());
-
     showDialog(
       context: context,
-      builder: (context) {
-        bool isLoading = false;
-        return StatefulBuilder(
-          builder: (context, setState) => AlertDialog(
-            title: const Text('Edit Subscription'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  decoration: const InputDecoration(labelText: 'Service Name'),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: amountController,
-                  decoration: const InputDecoration(labelText: 'Amount'),
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: isLoading ? null : () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: isLoading
-                    ? null
-                    : () async {
-                        final newName = nameController.text.trim();
-                        final newAmount =
-                            double.tryParse(amountController.text) ??
-                                subscription.amount;
-
-                        if (newName.isNotEmpty) {
-                          setState(() => isLoading = true);
-                          try {
-                            final isar = ref.read(isarProvider);
-                            await isar.writeTxn(() async {
-                              subscription.serviceName = newName;
-                              subscription.amount = newAmount;
-                              await isar.subscriptionModels.put(subscription);
-                            });
-
-                            if (context.mounted) {
-                              Navigator.pop(context);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                    content: Text('Subscription updated')),
-                              );
-                            }
-                          } catch (e) {
-                            debugPrint('Edit subscription failed: $e');
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                    content:
-                                        Text('Fixed-safe: ${e.toString()}')),
-                              );
-                            }
-                          } finally {
-                            if (context.mounted) {
-                              setState(() => isLoading = false);
-                            }
-                          }
-                        }
-                      },
-                child: isLoading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Text('Save'),
-              ),
-            ],
-          ),
-        );
-      },
-    ).then((_) {
-      nameController.dispose();
-      amountController.dispose();
-    });
+      builder: (_) => _EditSubscriptionDialog(subscription: subscription),
+    );
   }
 
   void _showCancelDialog(BuildContext context, WidgetRef ref) {
@@ -665,78 +577,208 @@ class SubscriptionDetailsScreen extends ConsumerWidget {
   }
 
   void _showNoteDialog(BuildContext context, WidgetRef ref) {
-    final noteController = TextEditingController(text: subscription.notes);
-
     showDialog(
       context: context,
-      builder: (context) {
-        bool isLoading = false;
-        return StatefulBuilder(
-          builder: (context, setState) => AlertDialog(
-            title: const Text('Add Note'),
-            content: TextField(
-              controller: noteController,
-              decoration: const InputDecoration(
-                labelText: 'Notes',
-                hintText: 'Add details like login info or contract end date...',
-              ),
-              maxLines: 3,
-            ),
-            actions: [
-              TextButton(
-                onPressed: isLoading ? null : () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: isLoading
-                    ? null
-                    : () async {
-                        setState(() => isLoading = true);
-                        try {
-                          final isar = ref.read(isarProvider);
-                          await isar.writeTxn(() async {
-                            subscription.notes =
-                                noteController.text.trim().isEmpty
-                                    ? null
-                                    : noteController.text.trim();
-                            await isar.subscriptionModels.put(subscription);
-                          });
+      builder: (_) => _SubscriptionNoteDialog(subscription: subscription),
+    );
+  }
+}
 
-                          if (context.mounted) {
-                            Navigator.pop(context);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Note saved')),
-                            );
-                          }
-                        } catch (e) {
-                          debugPrint('Save note failed: $e');
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                  content: Text('Fixed-safe: ${e.toString()}')),
-                            );
-                          }
-                        } finally {
-                          if (context.mounted) {
-                            setState(() => isLoading = false);
-                          }
-                        }
-                      },
-                child: isLoading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Text('Save'),
-              ),
-            ],
+class _EditSubscriptionDialog extends ConsumerStatefulWidget {
+  final SubscriptionModel subscription;
+  const _EditSubscriptionDialog({required this.subscription});
+
+  @override
+  ConsumerState<_EditSubscriptionDialog> createState() =>
+      _EditSubscriptionDialogState();
+}
+
+class _EditSubscriptionDialogState
+    extends ConsumerState<_EditSubscriptionDialog> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _amountController;
+  bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController =
+        TextEditingController(text: widget.subscription.serviceName);
+    _amountController =
+        TextEditingController(text: widget.subscription.amount.toString());
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit Subscription'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameController,
+            decoration: const InputDecoration(labelText: 'Service Name'),
           ),
-        );
-      },
-    ).then((_) {
-      noteController.dispose();
-    });
+          const SizedBox(height: 16),
+          TextField(
+            controller: _amountController,
+            decoration: const InputDecoration(labelText: 'Amount'),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isLoading ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _isLoading
+              ? null
+              : () async {
+                  final newName = _nameController.text.trim();
+                  final newAmount = double.tryParse(_amountController.text) ??
+                      widget.subscription.amount;
+
+                  if (newName.isNotEmpty) {
+                    setState(() => _isLoading = true);
+                    try {
+                      final isar = ref.read(isarProvider);
+                      await isar.writeTxn(() async {
+                        widget.subscription.serviceName = newName;
+                        widget.subscription.amount = newAmount;
+                        await isar.subscriptionModels.put(widget.subscription);
+                      });
+
+                      if (context.mounted) {
+                        Navigator.pop(context);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Subscription updated')),
+                        );
+                      }
+                    } catch (e) {
+                      debugPrint('Edit subscription failed: $e');
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                              content: Text('Fixed-safe: ${e.toString()}')),
+                        );
+                      }
+                    } finally {
+                      if (mounted) {
+                        setState(() => _isLoading = false);
+                      }
+                    }
+                  }
+                },
+          child: _isLoading
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white),
+                )
+              : const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SubscriptionNoteDialog extends ConsumerStatefulWidget {
+  final SubscriptionModel subscription;
+  const _SubscriptionNoteDialog({required this.subscription});
+
+  @override
+  ConsumerState<_SubscriptionNoteDialog> createState() =>
+      _SubscriptionNoteDialogState();
+}
+
+class _SubscriptionNoteDialogState
+    extends ConsumerState<_SubscriptionNoteDialog> {
+  late final TextEditingController _noteController;
+  bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _noteController = TextEditingController(text: widget.subscription.notes);
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Note'),
+      content: TextField(
+        controller: _noteController,
+        decoration: const InputDecoration(
+          labelText: 'Notes',
+          hintText: 'Add details like login info or contract end date...',
+        ),
+        maxLines: 3,
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isLoading ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _isLoading
+              ? null
+              : () async {
+                  setState(() => _isLoading = true);
+                  try {
+                    final isar = ref.read(isarProvider);
+                    await isar.writeTxn(() async {
+                      widget.subscription.notes =
+                          _noteController.text.trim().isEmpty
+                              ? null
+                              : _noteController.text.trim();
+                      await isar.subscriptionModels.put(widget.subscription);
+                    });
+
+                    if (context.mounted) {
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Note saved')),
+                      );
+                    }
+                  } catch (e) {
+                    debugPrint('Save note failed: $e');
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Fixed-safe: ${e.toString()}')),
+                      );
+                    }
+                  } finally {
+                    if (mounted) {
+                      setState(() => _isLoading = false);
+                    }
+                  }
+                },
+          child: _isLoading
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white),
+                )
+              : const Text('Save'),
+        ),
+      ],
+    );
   }
 }

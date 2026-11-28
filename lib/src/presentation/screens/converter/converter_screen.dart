@@ -25,16 +25,20 @@ class _CurrencyConverterScreenState
 
   void _convert(Map<String, dynamic> exchangeRates) {
     try {
-      final amount = double.tryParse(_amountController.text);
+      final amount = double.tryParse(_amountController.text.trim());
       if (amount != null && exchangeRates.isNotEmpty) {
         final fromVal = exchangeRates[_fromCurrency];
         final toVal = exchangeRates[_toCurrency];
 
-        final fromRate = (fromVal is num) ? fromVal.toDouble() : 1.0;
-        final toRate = (toVal is num) ? toVal.toDouble() : 1.0;
+        final fromRate = (fromVal is num && fromVal > 0) ? fromVal.toDouble() : 1.0;
+        final toRate = (toVal is num && toVal > 0) ? toVal.toDouble() : 1.0;
 
         setState(() {
           _convertedAmount = amount * (toRate / fromRate);
+        });
+      } else if (_amountController.text.trim().isEmpty) {
+        setState(() {
+          _convertedAmount = 0.0;
         });
       }
     } catch (e) {
@@ -54,18 +58,23 @@ class _CurrencyConverterScreenState
         padding: const EdgeInsets.all(16.0),
         child: exchangeRatesState.when(
           data: (exchangeRates) {
-            if (exchangeRates.isEmpty) {
+            final numericRates = <String, double>{
+              for (final entry in exchangeRates.entries)
+                if (entry.value is num && (entry.value as num) > 0)
+                  entry.key: (entry.value as num).toDouble(),
+            };
+            if (numericRates.isEmpty) {
               return const Center(child: Text('No exchange rates available.'));
             }
             // Ensure default currencies are valid
-            if (!exchangeRates.keys.contains(_fromCurrency)) {
-              _fromCurrency = exchangeRates.keys.first;
+            if (!numericRates.keys.contains(_fromCurrency)) {
+              _fromCurrency = numericRates.keys.first;
             }
-            if (!exchangeRates.keys.contains(_toCurrency) ||
+            if (!numericRates.keys.contains(_toCurrency) ||
                 _fromCurrency == _toCurrency) {
-              _toCurrency = exchangeRates.keys.firstWhere(
+              _toCurrency = numericRates.keys.firstWhere(
                   (k) => k != _fromCurrency,
-                  orElse: () => exchangeRates.keys.first);
+                  orElse: () => numericRates.keys.first);
             }
 
             return Column(
@@ -79,7 +88,7 @@ class _CurrencyConverterScreenState
                     labelText: 'Amount',
                     border: OutlineInputBorder(),
                   ),
-                  onChanged: (_) => _convert(exchangeRates),
+                  onChanged: (_) => _convert(numericRates),
                 ),
                 const SizedBox(height: 20),
                 Row(
@@ -89,7 +98,7 @@ class _CurrencyConverterScreenState
                             'From',
                             _fromCurrency,
                             (val) => setState(() => _fromCurrency = val!),
-                            exchangeRates)),
+                            numericRates)),
                     IconButton(
                         icon: const Icon(Icons.swap_horiz),
                         onPressed: () {
@@ -97,7 +106,7 @@ class _CurrencyConverterScreenState
                             final temp = _fromCurrency;
                             _fromCurrency = _toCurrency;
                             _toCurrency = temp;
-                            _convert(exchangeRates);
+                            _convert(numericRates);
                           });
                         }),
                     Expanded(
@@ -105,7 +114,7 @@ class _CurrencyConverterScreenState
                             'To',
                             _toCurrency,
                             (val) => setState(() => _toCurrency = val!),
-                            exchangeRates)),
+                            numericRates)),
                   ],
                 ),
                 const SizedBox(height: 30),

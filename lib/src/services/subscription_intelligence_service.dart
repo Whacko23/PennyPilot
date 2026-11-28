@@ -59,8 +59,11 @@ class SubscriptionIntelligenceService {
   Future<List<SubscriptionModel>> detectSubscriptions() async {
     _logger.info('Analyzing transactions for subscription patterns...');
 
-    final transactions =
-        await _isar.transactionModels.where().sortByDate().findAll();
+    final transactions = await _isar.transactionModels
+        .filter()
+        .kindEqualTo(TransactionKind.expense)
+        .sortByDate()
+        .findAll();
 
     // Group transactions by merchant
     final merchantGroups = <String, List<TransactionModel>>{};
@@ -467,7 +470,7 @@ class SubscriptionIntelligenceService {
 
     final totalMonthlySpend = allSubscriptions
         .where((s) => s.lifecycleState == SubscriptionLifecycleState.active)
-        .map((s) => _convertToMonthly(s.amount, s.frequency))
+        .map((s) => convertToMonthly(s.amount, s.frequency))
         .fold<double>(0, (sum, amount) => sum + amount);
 
     return {
@@ -480,7 +483,9 @@ class SubscriptionIntelligenceService {
     };
   }
 
-  double _convertToMonthly(double amount, SubscriptionFrequency frequency) {
+  /// Convert a recurring charge into its monthly equivalent.
+  static double convertToMonthly(
+      double amount, SubscriptionFrequency frequency) {
     switch (frequency) {
       case SubscriptionFrequency.weekly:
         return amount * 4.33;

@@ -1,14 +1,12 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/presentation/widgets/scanner/receipt_review_sheet.dart';
+import 'package:pennypilot/src/services/ocr_layout_helper.dart';
 import 'package:pennypilot/src/services/receipt_extraction_service.dart';
-import 'package:intl/intl.dart';
-import 'package:pennypilot/src/data/models/transaction_model.dart';
-import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
-import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 
 class ReceiptScanScreen extends ConsumerStatefulWidget {
   const ReceiptScanScreen({super.key});
@@ -22,8 +20,8 @@ class _ReceiptScanScreenState extends ConsumerState<ReceiptScanScreen> {
   final TextRecognizer _textRecognizer = TextRecognizer();
 
   bool _isProcessing = false;
-  bool _isSaving = false;
   ExtractionResult? _result;
+  String? _errorMessage;
   File? _image;
 
   @override
@@ -40,29 +38,42 @@ class _ReceiptScanScreenState extends ConsumerState<ReceiptScanScreen> {
       _image = File(photo.path);
       _isProcessing = true;
       _result = null;
+      _errorMessage = null;
     });
 
     try {
       final inputImage = InputImage.fromFilePath(photo.path);
       final recognizedText = await _textRecognizer.processImage(inputImage);
 
-      final extractionService = ref.read(receiptExtractionServiceProvider);
-      final result = await extractionService
-          .extractReceiptFromOCRText(recognizedText.text);
+      if (recognizedText.text.trim().isEmpty) {
+        if (mounted) {
+          setState(() {
+            _isProcessing = false;
+            _errorMessage =
+                'No readable text detected in this image. Try a clearer receipt photo.';
+          });
+        }
+        return;
+      }
 
-      setState(() {
-        _result = result;
-        _isProcessing = false;
-      });
-    } catch (e) {
-      debugPrint('Image pick fail: $e');
-      setState(() {
-        _isProcessing = false;
-      });
+      final structuredOcr = OcrLayoutHelper.reconstructRows(recognizedText);
+      final extractionService = ref.read(receiptExtractionServiceProvider);
+      final result =
+          await extractionService.extractReceiptFromOCRText(structuredOcr);
+
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fixed-safe: $e')),
-        );
+        setState(() {
+          _result = result;
+          _isProcessing = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Receipt scan error: $e');
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+          _errorMessage = 'Failed to analyze receipt: $e';
+        });
       }
     }
   }
@@ -105,18 +116,21 @@ class _ReceiptScanScreenState extends ConsumerState<ReceiptScanScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 FilledButton.icon(
-                  onPressed: () => _pickImage(ImageSource.camera),
+                  onPressed:
+                      _isProcessing ? null : () => _pickImage(ImageSource.camera),
                   icon: const Icon(Icons.camera_alt),
                   label: const Text('Camera'),
                 ),
                 FilledButton.icon(
-                  onPressed: () => _pickImage(ImageSource.gallery),
+                  onPressed: _isProcessing
+                      ? null
+                      : () => _pickImage(ImageSource.gallery),
                   icon: const Icon(Icons.photo_library),
                   label: const Text('Gallery'),
                 ),
               ],
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 24),
             if (_isProcessing)
               const Column(
                 children: [
@@ -125,143 +139,39 @@ class _ReceiptScanScreenState extends ConsumerState<ReceiptScanScreen> {
                   Text('Analyzing receipt locally...'),
                 ],
               )
-            else if (_result != null)
-              _buildResultCard(context),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildResultCard(BuildContext context) {
-    final appCurrency = ref.watch(appStateProvider).currencyCode;
-    final format = NumberFormat.currency(name: appCurrency);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Detected Information',
-                style: Theme.of(context).textTheme.titleLarge),
-            const Divider(),
-            _buildResultRow('Merchant', _result!.merchantName),
-            _buildResultRow('Date', DateFormat.yMMMd().format(_result!.date)),
-            _buildResultRow('Total', format.format(_result!.totalAmount)),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: _isSaving
-                    ? null
-                    : () async {
-                        setState(() => _isSaving = true);
-                        try {
-                          final isar = ref.read(isarProvider);
-                          final categorizationService =
-                              ref.read(categorizationServiceProvider);
-
-                          // Use default if classification fails
-                          int? categoryId;
-                          try {
-                            categoryId = await categorizationService
-                                .categorizeMerchant(_result!.merchantName);
-                          } catch (e) {
-                            debugPrint('Categorization warning: $e');
-                            // Proceed without category or default
-                          }
-
-                          final newTransaction = TransactionModel()
-                            ..merchantName = _result!.merchantName
-                            ..rawMerchantName = _result!.rawMerchantName
-                            ..amount = _result!.totalAmount
-                            ..subtotalAmount = _result!.subtotalAmount
-                            ..taxAmount = _result!.taxAmount
-                            ..tipAmount = _result!.tipAmount
-                            ..discountAmount = _result!.discountAmount
-                            ..date = _result!.date
-                            ..createdAt = DateTime.now()
-                            ..origin = TransactionOrigin.imported
-                            ..kind = TransactionKind.expense
-                            ..extractionConfidence = _result!.overallConfidence
-                            ..hasLineItems = _result!.hasLineItems
-                            ..categoryId = categoryId;
-
-                          // Save transaction and its line items in a single transaction
-                          await isar.writeTxn(() async {
-                            final savedId = await isar.transactionModels
-                                .put(newTransaction);
-
-                            // Save line items if present
-                            if (_result!.hasLineItems) {
-                              // Batch put line items for efficiency?
-                              // Isar putAll?
-                              // Using loop for now as per original code, but safe.
-                              for (var item in _result!.lineItems) {
-                                final lineItem = ReceiptLineItemModel()
-                                  ..transactionId = savedId
-                                  ..description = item.description
-                                  ..amount = item.amount
-                                  ..type = item.type
-                                  ..order = item.order
-                                  ..createdAt = DateTime.now();
-
-                                await isar.receiptLineItemModels.put(lineItem);
-                              }
-                            }
-                          });
-
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content:
-                                      Text('Transaction saved successfully!')),
-                            );
-                            Navigator.of(context).pop();
-                          }
-                        } catch (e, stackTrace) {
-                          debugPrint('Error saving transaction: $e');
-                          debugPrint('Stack trace: $stackTrace');
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Fixed-safe: ${e.toString()}'),
-                                duration: const Duration(seconds: 5),
-                              ),
-                            );
-                          }
-                        } finally {
-                          if (mounted) setState(() => _isSaving = false);
-                        }
-                      },
-                child: _isSaving
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
+            else if (_errorMessage != null)
+              Card(
+                color: Theme.of(context).colorScheme.errorContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
+                          style: TextStyle(
+                            color:
+                                Theme.of(context).colorScheme.onErrorContainer,
+                          ),
                         ),
-                      )
-                    : const Text('Import Transaction'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (_result != null)
+              ReceiptReviewCard(
+                result: _result!,
+                imageFile: _image,
+                onSaved: () => Navigator.of(context).pop(),
               ),
-            ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildResultRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
-          Text(value),
-        ],
       ),
     );
   }

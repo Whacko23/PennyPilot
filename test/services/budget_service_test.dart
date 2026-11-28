@@ -47,11 +47,18 @@ void main() {
 
       await service.setBudget(limitAmount: 1000);
 
-      // Add spending
+      // Add spending and income deposit (income must not inflate spentSoFar)
       await isar.writeTxn(() async {
         await isar.transactionModels.put(TransactionModel()
           ..merchantName = 'Groceries'
           ..amount = 100
+          ..kind = TransactionKind.expense
+          ..date = now
+          ..createdAt = now);
+        await isar.transactionModels.put(TransactionModel()
+          ..merchantName = 'Payroll'
+          ..amount = 500
+          ..kind = TransactionKind.income
           ..date = now
           ..createdAt = now);
       });

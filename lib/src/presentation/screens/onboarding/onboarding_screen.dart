@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
-import 'package:pennypilot/src/presentation/screens/auth/connect_email_screen.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
@@ -20,15 +20,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     await ref.read(appStateProvider.notifier).completeOnboarding();
 
     if (mounted) {
-      Navigator.of(context).pushReplacement(
-        PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) =>
-              const ConnectEmailScreen(),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            return FadeTransition(opacity: animation, child: child);
-          },
-        ),
-      );
+      context.go('/dashboard');
     }
   }
 

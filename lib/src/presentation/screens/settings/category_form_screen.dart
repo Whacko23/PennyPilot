@@ -25,12 +25,16 @@ class _CategoryFormScreenState extends ConsumerState<CategoryFormScreen> {
   void initState() {
     super.initState();
     _name = widget.category?.name ?? '';
-    _color = widget.category != null
-        ? Color(
-            int.parse(widget.category!.color.replaceFirst('#', ''), radix: 16) +
-                0xFF000000)
-        : const Color(0xFF2196F3);
+    _color = _parseHexColor(widget.category?.color);
     _icon = widget.category?.icon ?? 'home';
+  }
+
+  Color _parseHexColor(String? hex) {
+    if (hex == null || hex.isEmpty) return const Color(0xFF2196F3);
+    final clean = hex.replaceFirst('#', '').trim();
+    final parsed = int.tryParse(clean, radix: 16);
+    if (parsed == null) return const Color(0xFF2196F3);
+    return Color(clean.length <= 6 ? parsed + 0xFF000000 : parsed);
   }
 
   bool _isLoading = false;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/widgets/subscription_card.dart';
 import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
@@ -7,6 +8,7 @@ import 'package:pennypilot/src/presentation/widgets/amount_display.dart';
 import 'package:pennypilot/src/data/models/subscription_model.dart';
 
 import 'package:pennypilot/src/presentation/screens/subscriptions/add_subscription_sheet.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
 import 'package:pennypilot/src/presentation/screens/subscriptions/subscription_details_screen.dart';
 
@@ -48,6 +50,30 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
           slivers: [
             SliverAppBar.large(
               title: Text(l10n.subscriptions),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.psychology_outlined),
+                  tooltip: l10n.intelligence,
+                  onPressed: () => context.push('/intelligence'),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.account_balance_outlined),
+                  tooltip: 'Import Bank Statement',
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const BankStatementImportScreen(),
+                      ),
+                    );
+                  },
+                ),
+                IconButton(
+                  icon: const Icon(Icons.settings_outlined),
+                  tooltip: l10n.settings,
+                  onPressed: () => context.push('/settings'),
+                ),
+              ],
             ),
             subscriptionsAsync.when(
               data: (subscriptions) {
@@ -57,10 +83,30 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
                       icon: Icons.subscriptions,
                       title: l10n.noSubscriptionsFound,
                       message: l10n.noSubscriptionsDescription,
-                      action: FilledButton.icon(
-                        onPressed: _showAddSheet,
-                        icon: const Icon(Icons.add),
-                        label: Text(l10n.addManually),
+                      action: Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: _showAddSheet,
+                            icon: const Icon(Icons.add),
+                            label: Text(l10n.addManually),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const BankStatementImportScreen(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.account_balance_outlined),
+                            label: const Text('Import Statement'),
+                          ),
+                        ],
                       ),
                     ),
                   );
@@ -80,7 +126,7 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
                       child: statsAsync.when(
                         data: (stats) => _buildRefinedStats(context, stats),
                         loading: () => const SizedBox(height: 100),
-                        error: (_, __) => const SizedBox.shrink(),
+                        error: (_, _) => const SizedBox.shrink(),
                       ),
                     ),
                     SliverToBoxAdapter(

@@ -45,5 +45,23 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>PennyPilot uses the camera to scan receipts and barcodes.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>PennyPilot accesses your photo library to import receipt images and bank statements.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>PennyPilot saves exported images or backups to your photo library when requested.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>PennyPilot uses Face ID to lock and protect your financial data.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>subscription-intelligence</string>
+		<string>1</string>
+	</array>
 </dict>
 </plist>

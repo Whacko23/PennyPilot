@@ -61,9 +61,9 @@ void callbackDispatcher() {
         }
       }
 
-      return Future.value(true);
+      return true;
     } catch (e) {
-      return Future.value(false);
+      return false;
     } finally {
       await database.close();
     }
