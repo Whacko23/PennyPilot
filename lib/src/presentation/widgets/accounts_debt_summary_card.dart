@@ -40,8 +40,9 @@ class _AccountsDebtSummaryCardState
         CurrencyInfo.getSymbol(ref.watch(appStateProvider).currencyCode);
     final money = NumberFormat.currency(symbol: symbol, decimalDigits: 2);
     final allAccounts = service.getAccounts();
+    final allIncome = service.getIncomeAndGains();
 
-    if (allAccounts.isEmpty) {
+    if (allAccounts.isEmpty && allIncome.isEmpty) {
       return Card(
         elevation: 0,
         color: theme.colorScheme.surfaceContainerLow,
@@ -196,6 +197,18 @@ class _AccountsDebtSummaryCardState
                   ),
                 ],
               ),
+              if (summary.hasIncomeOrGains) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Income: ${money.format(summary.recurringMonthlyIncome)}/mo'
+                  '${summary.oneTimeGainsTotal > 0 ? ' • Gains ${money.format(summary.oneTimeGainsTotal)}' : ''}'
+                  '${summary.totalDebt > 0 && !rec.activePlan.hitMaxHorizon ? ' • Debt-free in ${rec.activePlan.monthsToDebtFree} mo' : ''}',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
               if (summary.totalDebt > 0) ...[
                 const SizedBox(height: 10),
                 Container(

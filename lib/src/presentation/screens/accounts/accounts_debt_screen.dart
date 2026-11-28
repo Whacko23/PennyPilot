@@ -20,6 +20,8 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
   PayoffStrategy _strategy = PayoffStrategy.avalanche;
   double _extraMonthly = 0.0;
   bool _useExcessCash = false;
+  bool _includeIncomeAndGains = true;
+  bool _applyOneTimeGains = true;
   final double _emergencyBuffer = 1000.0;
 
   @override
@@ -49,6 +51,43 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
         setState(() => _selectedOwner = null);
       }
     }
+  }
+
+  Future<void> _openIncomeGainSheet({IncomeOrGainEntry? existing}) async {
+    final service = ref.read(accountsDebtServiceProvider);
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _IncomeGainEditorSheet(
+        service: service,
+        existing: existing,
+        defaultOwner: _selectedOwner ?? 'Me',
+        currencySymbol:
+            CurrencyInfo.getSymbol(ref.read(appStateProvider).currencyCode),
+      ),
+    );
+    if (saved == true && mounted) {
+      final owners = service.getOwners();
+      if (_selectedOwner != null &&
+          !owners.any((o) => o.toLowerCase() == _selectedOwner!.toLowerCase())) {
+        setState(() => _selectedOwner = null);
+      }
+    }
+  }
+
+  Future<void> _editMonthlyExpenses(AccountsDebtService service) async {
+    final symbol =
+        CurrencyInfo.getSymbol(ref.read(appStateProvider).currencyCode);
+    final updated = await showDialog<double>(
+      context: context,
+      builder: (_) => _MonthlyExpensesDialog(
+        initialExpenses: service.monthlyLivingExpenses,
+        currencySymbol: symbol,
+      ),
+    );
+    if (updated == null) return;
+    await service.setMonthlyLivingExpenses(updated);
   }
 
   Future<void> _quickUpdateBalance(FinancialAccount account) async {
@@ -92,6 +131,8 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
       extraMonthlyPayment: _extraMonthly,
       useExcessCash: _useExcessCash,
       emergencyBuffer: _emergencyBuffer,
+      includeIncomeAndGains: _includeIncomeAndGains,
+      applyOneTimeGains: _applyOneTimeGains,
     );
     final summary = rec.summary;
 
@@ -100,13 +141,20 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
         title: const Text('Accounts, Family & Debt'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.trending_up),
+            tooltip: 'Add income or gain',
+            onPressed: () => _openIncomeGainSheet(),
+          ),
+          IconButton(
             icon: const Icon(Icons.add_circle_outline),
             tooltip: 'Add account or debt',
             onPressed: () => _openAccountSheet(),
           ),
         ],
       ),
-      body: summary.accounts.isEmpty && owners.isEmpty
+      body: summary.accounts.isEmpty &&
+              summary.incomeAndGains.isEmpty &&
+              owners.isEmpty
           ? _buildEmptyState(theme)
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
@@ -115,11 +163,19 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                 const SizedBox(height: 12),
                 _buildKpiSummary(theme, summary, money),
                 const SizedBox(height: 16),
-                _buildPayoffPlannerCard(theme, rec, money, moneyCompact),
+                _buildPayoffPlannerCard(
+                    theme, service, rec, money, moneyCompact),
                 if (_selectedOwner == null && summary.people.length > 1) ...[
                   const SizedBox(height: 16),
                   _buildFamilyBreakdownSection(theme, summary, money),
                 ],
+                const SizedBox(height: 16),
+                _buildIncomeGainsSection(
+                  theme: theme,
+                  service: service,
+                  summary: summary,
+                  money: money,
+                ),
                 const SizedBox(height: 16),
                 _buildAccountGroupSection(
                   theme: theme,
@@ -184,10 +240,22 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: () => _openAccountSheet(),
-              icon: const Icon(Icons.add),
-              label: const Text('Add First Account or Debt'),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                FilledButton.icon(
+                  onPressed: () => _openAccountSheet(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add First Account or Debt'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openIncomeGainSheet(),
+                  icon: const Icon(Icons.trending_up),
+                  label: const Text('Add Income / Gain'),
+                ),
+              ],
             ),
           ],
         ),
@@ -321,12 +389,15 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
 
   Widget _buildPayoffPlannerCard(
     ThemeData theme,
+    AccountsDebtService service,
     DebtPayoffRecommendation rec,
     NumberFormat money,
     NumberFormat moneyCompact,
   ) {
     final plan = rec.activePlan;
-    final hasDebt = rec.summary.totalDebt > 0;
+    final minPlan = rec.minimumBaseline;
+    final summary = rec.summary;
+    final hasDebt = summary.totalDebt > 0;
 
     return ShadcnCard(
       padding: const EdgeInsets.all(16),
@@ -343,6 +414,11 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                   style: theme.textTheme.titleMedium
                       ?.copyWith(fontWeight: FontWeight.bold),
                 ),
+              ),
+              TextButton.icon(
+                onPressed: () => _openIncomeGainSheet(),
+                icon: const Icon(Icons.trending_up, size: 16),
+                label: const Text('Add Income'),
               ),
             ],
           ),
@@ -375,6 +451,32 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
               ],
             ),
           ),
+          if (rec.cashFlowWarning != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.errorContainer.withAlpha(140),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded,
+                      size: 18, color: theme.colorScheme.onErrorContainer),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      rec.cashFlowWarning!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (hasDebt) ...[
             const SizedBox(height: 14),
             Text(
@@ -398,12 +500,74 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                       ))
                   .toList(),
             ),
-            const SizedBox(height: 12),
+            if (summary.hasIncomeOrGains) ...[
+              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text(
+                  'Include Income & Gains in Payoff Prediction',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  'Recurring ${money.format(summary.recurringMonthlyIncome)}/mo'
+                  '${summary.monthlyLivingExpenses > 0 ? ' - ${money.format(summary.monthlyLivingExpenses)}/mo exp' : ''}'
+                  ' -> +${moneyCompact.format(rec.incomeExtraMonthlyUsed)}/mo toward debt',
+                ),
+                value: _includeIncomeAndGains,
+                onChanged: (v) => setState(() => _includeIncomeAndGains = v),
+              ),
+              if (_includeIncomeAndGains && summary.oneTimeGainsTotal > 0)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(
+                    'Apply one-time gains (${money.format(summary.oneTimeGainsTotal)})',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Put stock/bonus/windfall gains straight toward top-priority debt',
+                  ),
+                  value: _applyOneTimeGains,
+                  onChanged: (v) => setState(() => _applyOneTimeGains = v),
+                ),
+              if (_includeIncomeAndGains && summary.recurringMonthlyIncome > 0) ...[
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      summary.monthlyLivingExpenses > 0
+                          ? 'Surplus Allocation to Debt'
+                          : 'Income Allocation to Debt',
+                      style: theme.textTheme.labelMedium
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      '${summary.effectiveDebtAllocationPercent.toStringAsFixed(0)}% (+${moneyCompact.format(summary.predictedMonthlyDebtPower)}/mo)',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  value: summary.effectiveDebtAllocationPercent.clamp(0.0, 100.0),
+                  min: 0,
+                  max: 100,
+                  divisions: 20,
+                  label: '${summary.effectiveDebtAllocationPercent.toStringAsFixed(0)}%',
+                  onChanged: (v) => service.setDebtAllocationPercent(v),
+                ),
+              ],
+            ],
+            const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Extra Monthly Payment',
+                  'Extra Manual Payment',
                   style: theme.textTheme.labelMedium
                       ?.copyWith(fontWeight: FontWeight.bold),
                 ),
@@ -441,6 +605,29 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                 onChanged: (v) => setState(() => _useExcessCash = v),
               ),
             const Divider(height: 20),
+            if (rec.incomeExtraMonthlyUsed > 0 ||
+                rec.oneTimeGainsApplied > 0 ||
+                rec.manualExtraMonthly > 0) ...[
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.green.withAlpha(24),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.green.withAlpha(65)),
+                ),
+                child: Text(
+                  'Minimums only: ${minPlan.hitMaxHorizon ? '50+ yrs' : '${minPlan.monthsToDebtFree} mo'} (${moneyCompact.format(minPlan.totalInterestPaid)} int)  ->  '
+                  'Your plan: ${plan.hitMaxHorizon ? '50+ yrs' : '${plan.monthsToDebtFree} mo'} (${moneyCompact.format(plan.totalInterestPaid)} int)',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: Colors.green.shade800,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
             Row(
               children: [
                 Expanded(
@@ -622,6 +809,144 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
             trailing: const Icon(Icons.chevron_right),
           );
         }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildIncomeGainsSection({
+    required ThemeData theme,
+    required AccountsDebtService service,
+    required HouseholdAccountsSummary summary,
+    required NumberFormat money,
+  }) {
+    final entries = summary.incomeAndGains;
+    return ShadcnCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.trending_up, size: 20, color: Colors.green.shade700),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Income & Gains (${entries.length})',
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _openIncomeGainSheet(),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _tagChip(
+                theme,
+                'Recurring: ${money.format(summary.recurringMonthlyIncome)}/mo',
+              ),
+              if (summary.oneTimeGainsTotal > 0)
+                _tagChip(
+                  theme,
+                  'One-time Gains: ${money.format(summary.oneTimeGainsTotal)}',
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.receipt_long_outlined, size: 15),
+                label: Text(
+                  summary.monthlyLivingExpenses > 0
+                      ? 'Expenses: ${money.format(summary.monthlyLivingExpenses)}/mo'
+                      : 'Set Monthly Expenses',
+                ),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _editMonthlyExpenses(service),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (entries.isEmpty)
+            Text(
+              'Add salary, side income, dividends, or stock/crypto gains to predict how fast you can pay off debt.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            )
+          else
+            ...entries.map((entry) => Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: theme.colorScheme.outlineVariant.withAlpha(64),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: Colors.green.withAlpha(32),
+                        child: Icon(
+                          entry.kind.isGain
+                              ? Icons.trending_up
+                              : Icons.payments_outlined,
+                          size: 18,
+                          color: Colors.green.shade700,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              entry.displayLabel,
+                              style: theme.textTheme.titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                            Text(
+                              entry.isOneTime
+                                  ? '${entry.kind.label} • One-time lump sum'
+                                  : '${entry.kind.label} • ${entry.frequency.label} (${money.format(entry.monthlyEquivalent)}/mo)',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        money.format(entry.amount),
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: Colors.green.shade700,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Edit income or gain',
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        onPressed: () => _openIncomeGainSheet(existing: entry),
+                      ),
+                      IconButton(
+                        tooltip: 'Delete income or gain',
+                        icon: Icon(
+                          Icons.delete_outline,
+                          size: 18,
+                          color: theme.colorScheme.error,
+                        ),
+                        onPressed: () => service.deleteIncomeOrGain(entry.id),
+                      ),
+                    ],
+                  ),
+                )),
+        ],
       ),
     );
   }
@@ -1179,13 +1504,276 @@ class _QuickBalanceDialogState extends State<_QuickBalanceDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
+          FilledButton(
+            onPressed: () {
+              final b = double.tryParse(_balCtrl.text.trim().replaceAll(',', '')) ??
+                  widget.account.balance;
+              final a = double.tryParse(_aprCtrl.text.trim().replaceAll(',', '')) ??
+                  widget.account.aprPercent;
+              Navigator.pop(context, (balance: b, apr: a));
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      );
+    }
+  }
+
+class _IncomeGainEditorSheet extends StatefulWidget {
+  final AccountsDebtService service;
+  final IncomeOrGainEntry? existing;
+  final String defaultOwner;
+  final String currencySymbol;
+
+  const _IncomeGainEditorSheet({
+    required this.service,
+    this.existing,
+    required this.defaultOwner,
+    required this.currencySymbol,
+  });
+
+  @override
+  State<_IncomeGainEditorSheet> createState() => _IncomeGainEditorSheetState();
+}
+
+class _IncomeGainEditorSheetState extends State<_IncomeGainEditorSheet> {
+  late IncomeSourceKind _kind;
+  late IncomeFrequency _frequency;
+  late final TextEditingController _ownerCtrl;
+  late final TextEditingController _sourceCtrl;
+  late final TextEditingController _amountCtrl;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _kind = e?.kind ?? IncomeSourceKind.salary;
+    _frequency = e?.frequency ?? IncomeFrequency.monthly;
+    _ownerCtrl = TextEditingController(text: e?.ownerName ?? widget.defaultOwner);
+    _sourceCtrl = TextEditingController(text: e?.sourceName ?? '');
+    _amountCtrl = TextEditingController(
+      text: e != null ? e.amount.toStringAsFixed(2) : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _ownerCtrl.dispose();
+    _sourceCtrl.dispose();
+    _amountCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final owner = _ownerCtrl.text.trim();
+    final source = _sourceCtrl.text.trim();
+    final amount =
+        double.tryParse(_amountCtrl.text.trim().replaceAll(',', ''));
+
+    if (amount == null || amount <= 0) {
+      setState(() => _error = 'Please enter a positive amount.');
+      return;
+    }
+
+    await widget.service.upsertIncomeOrGain(
+      id: widget.existing?.id,
+      ownerName: owner.isEmpty ? 'Me' : owner,
+      sourceName: source.isEmpty ? _kind.label : source,
+      kind: _kind,
+      amount: amount,
+      frequency: _frequency,
+    );
+    if (mounted) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.existing == null
+                  ? 'Add Income or Gain'
+                  : 'Edit Income / Gain',
+              style: theme.textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<IncomeSourceKind>(
+              initialValue: _kind,
+              decoration: const InputDecoration(
+                labelText: 'Income / Gain Type',
+                border: OutlineInputBorder(),
+              ),
+              items: IncomeSourceKind.values
+                  .map((k) => DropdownMenuItem(
+                        value: k,
+                        child: Text(k.label),
+                      ))
+                  .toList(),
+              onChanged: (val) {
+                if (val == null) return;
+                setState(() {
+                  _kind = val;
+                  if (widget.existing == null) {
+                    _frequency = (val == IncomeSourceKind.capitalGain ||
+                            val == IncomeSourceKind.bonus)
+                        ? IncomeFrequency.oneTime
+                        : IncomeFrequency.monthly;
+                  }
+                });
+              },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<IncomeFrequency>(
+              initialValue: _frequency,
+              decoration: const InputDecoration(
+                labelText: 'Frequency',
+                border: OutlineInputBorder(),
+              ),
+              items: IncomeFrequency.values
+                  .map((f) => DropdownMenuItem(
+                        value: f,
+                        child: Text(f.label),
+                      ))
+                  .toList(),
+              onChanged: (val) {
+                if (val != null) setState(() => _frequency = val);
+              },
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _ownerCtrl,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Person Name',
+                hintText: 'e.g. Me, Sarah',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _sourceCtrl,
+              textCapitalization: TextCapitalization.words,
+              decoration: InputDecoration(
+                labelText: 'Source Name',
+                hintText: _kind.isGain
+                    ? 'e.g. Stock Sale Gain, Dividend'
+                    : 'e.g. Primary Paycheck, Side Gig',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _amountCtrl,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: _frequency == IncomeFrequency.oneTime
+                    ? 'Gain Amount'
+                    : 'Amount (${_frequency.label})',
+                prefixText: '${widget.currencySymbol} ',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _save,
+                child: const Text('Save Income / Gain'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MonthlyExpensesDialog extends StatefulWidget {
+  final double initialExpenses;
+  final String currencySymbol;
+
+  const _MonthlyExpensesDialog({
+    required this.initialExpenses,
+    required this.currencySymbol,
+  });
+
+  @override
+  State<_MonthlyExpensesDialog> createState() => _MonthlyExpensesDialogState();
+}
+
+class _MonthlyExpensesDialogState extends State<_MonthlyExpensesDialog> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(
+      text: widget.initialExpenses > 0
+          ? widget.initialExpenses.toStringAsFixed(2)
+          : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Monthly Living Expenses'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Enter rent, groceries, bills, and regular spending (excluding debt payments) to calculate your exact net monthly surplus for debt payoff.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Monthly Expenses',
+              prefixText: '${widget.currencySymbol} ',
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
         FilledButton(
           onPressed: () {
-            final b = double.tryParse(_balCtrl.text.trim().replaceAll(',', '')) ??
-                widget.account.balance;
-            final a = double.tryParse(_aprCtrl.text.trim().replaceAll(',', '')) ??
-                widget.account.aprPercent;
-            Navigator.pop(context, (balance: b, apr: a));
+            final parsed =
+                double.tryParse(_ctrl.text.trim().replaceAll(',', '')) ?? 0.0;
+            Navigator.pop(context, parsed < 0 ? 0.0 : parsed);
           },
           child: const Text('Save'),
         ),

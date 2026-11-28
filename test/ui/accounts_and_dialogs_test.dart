@@ -644,4 +644,70 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'AccountsDebtScreen lets user add income & gains and updates debt payoff timeline cleanly',
+      (tester) async {
+    final accountsService = AccountsDebtService(prefs);
+    await accountsService.upsertAccount(
+      ownerName: 'Me',
+      ownerRelation: 'Self',
+      accountName: 'Amex Blue',
+      type: FinancialAccountType.creditCard,
+      balance: 3000,
+      aprPercent: 22.0,
+      minMonthlyPayment: 90,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          accountsDebtServiceProvider.overrideWith((_) => accountsService),
+        ],
+        child: const MaterialApp(
+          home: AccountsDebtScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Add Income'),
+      200.0,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Add Income'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add Income'), findsOneWidget);
+    await tester.tap(find.text('Add Income'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add Income or Gain'), findsOneWidget);
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(1), 'Paycheck');
+    await tester.enterText(fields.at(2), '4000');
+    await tester.ensureVisible(find.text('Save Income / Gain'));
+    await tester.tap(find.text('Save Income / Gain'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Paycheck'),
+      200.0,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Paycheck'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Include Income & Gains in Payoff Prediction'),
+      -200.0,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      find.text('Include Income & Gains in Payoff Prediction'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

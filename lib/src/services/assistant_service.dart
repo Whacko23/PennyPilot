@@ -149,7 +149,12 @@ class AssistantService {
     final budgetReply = await _tryHandleBudgetQuery(input, lower, currencySymbol);
     if (budgetReply != null) return budgetReply;
 
-    // 6. Add or update bank/card/loan accounts for self or family members
+    // 6. Add or update income, gains, or monthly living expenses for payoff predictions
+    final incomeGainReply =
+        await _tryHandleAddOrUpdateIncomeOrGain(input, lower, currencySymbol);
+    if (incomeGainReply != null) return incomeGainReply;
+
+    // 6b. Add or update bank/card/loan accounts for self or family members
     final accountReply =
         await _tryHandleAddOrUpdateAccount(input, lower, currencySymbol);
     if (accountReply != null) return accountReply;
@@ -1463,6 +1468,209 @@ class AssistantService {
     );
   }
 
+  Future<AssistantReply?> _tryHandleAddOrUpdateIncomeOrGain(
+    String input,
+    String lower,
+    String currencySymbol,
+  ) async {
+    final isLivingExpenseSet = _matchesAny(lower, [
+      'living expense',
+      'living expenses',
+      'monthly expense',
+      'monthly expenses',
+      'monthly cost',
+      'monthly costs',
+    ]) &&
+        _matchesAny(lower, ['set ', 'my ', 'update ', 'add ', 'are ', 'is ']);
+
+    if (isLivingExpenseSet) {
+      final amtMatch =
+          RegExp(r'\$?\s*(\d[\d,]*(?:\.\d{1,2})?)').firstMatch(input);
+      if (amtMatch == null) return null;
+      final amt = double.tryParse(amtMatch.group(1)!.replaceAll(',', ''));
+      if (amt == null || amt < 0) return null;
+      await _accountsDebtService.setMonthlyLivingExpenses(amt);
+      final rec = _accountsDebtService.buildRecommendation();
+      final summary = rec.summary;
+      final timeline = summary.totalDebt > 0
+          ? '\n• Predicted debt power: **+$currencySymbol${rec.incomeExtraMonthlyUsed.toStringAsFixed(0)}/mo** '
+              '-> debt-free in **${rec.activePlan.hitMaxHorizon ? '600+ mo' : '${rec.activePlan.monthsToDebtFree} month(s)'}**'
+          : '';
+      return AssistantReply(
+        text:
+            'Set monthly living expenses to **$currencySymbol${amt.toStringAsFixed(2)}/mo**.\n'
+            '• Net surplus: **${summary.monthlyNetSurplus >= 0 ? '+' : '-'}$currencySymbol${summary.monthlyNetSurplus.abs().toStringAsFixed(2)}/mo**$timeline',
+        actions: const [
+          AssistantAction(
+            label: 'Open Debt Planner',
+            routeOrAction: 'action:accounts_debt',
+          ),
+        ],
+      );
+    }
+
+    final isAction = _matchesAny(lower, [
+      'add ',
+      'log ',
+      'record ',
+      'save ',
+      'set ',
+      'earned ',
+      'made ',
+      'got ',
+      'received ',
+    ]);
+    if (!isAction) return null;
+    if (_matchesAny(lower, [
+      'add expense',
+      'log expense',
+      'add transaction',
+      'subscription',
+      'budget',
+      'credit card',
+      'checking',
+      'savings',
+      'loan',
+      'mortgage',
+    ])) {
+      return null;
+    }
+
+    final mentionsIncomeOrGain = _matchesAny(lower, [
+      'income',
+      'salary',
+      'paycheck',
+      'wage',
+      'wages',
+      'freelance',
+      'side hustle',
+      'dividend',
+      'dividends',
+      'capital gain',
+      'stock gain',
+      'crypto gain',
+      'investment gain',
+      'gain',
+      'gains',
+      'profit',
+      'bonus',
+      'tax refund',
+      'windfall',
+      'rental',
+    ]);
+    if (!mentionsIncomeOrGain) return null;
+
+    final amtMatch = RegExp(r'\$?\s*(\d[\d,]*(?:\.\d{1,2})?)').firstMatch(input);
+    if (amtMatch == null) return null;
+    final amount = double.tryParse(amtMatch.group(1)!.replaceAll(',', ''));
+    if (amount == null || amount <= 0) return null;
+
+    final kind = IncomeSourceKind.fromName(lower);
+    var frequency = IncomeFrequency.monthly;
+    if (RegExp(r'\b(bi-?weekly|every 2 weeks|every two weeks)\b',
+            caseSensitive: false)
+        .hasMatch(lower)) {
+      frequency = IncomeFrequency.biweekly;
+    } else if (RegExp(r'\b(weekly|per week|/wk|/week)\b', caseSensitive: false)
+        .hasMatch(lower)) {
+      frequency = IncomeFrequency.weekly;
+    } else if (RegExp(r'\b(semi-?monthly|twice a month)\b',
+            caseSensitive: false)
+        .hasMatch(lower)) {
+      frequency = IncomeFrequency.semiMonthly;
+    } else if (RegExp(r'\b(quarterly|per quarter)\b', caseSensitive: false)
+        .hasMatch(lower)) {
+      frequency = IncomeFrequency.quarterly;
+    } else if (RegExp(r'\b(annual|annually|yearly|per year|/yr)\b',
+            caseSensitive: false)
+        .hasMatch(lower)) {
+      frequency = IncomeFrequency.annual;
+    } else if (RegExp(r'\b(one-?time|lump\s*sum|once)\b', caseSensitive: false)
+            .hasMatch(lower) ||
+        (kind.isGain &&
+            !RegExp(r'\b(monthly|per month|/mo|weekly|biweekly|quarterly|annual|yearly)\b',
+                    caseSensitive: false)
+                .hasMatch(lower))) {
+      frequency = IncomeFrequency.oneTime;
+    }
+
+    var ownerName = 'Me';
+    final possessive =
+        RegExp(r"\b([A-Za-z][A-Za-z0-9_-]{1,20})'s\b").firstMatch(input);
+    if (possessive != null) {
+      ownerName = _titleCaseWord(possessive.group(1)!);
+    } else if (RegExp(r'\b(spouse|wife|husband)\b', caseSensitive: false)
+        .hasMatch(lower)) {
+      ownerName = 'Spouse';
+    }
+
+    var sourceName = input
+        .replaceFirst(amtMatch.group(0)!, ' ')
+        .replaceAll(
+          RegExp(
+            r"\b(add|log|record|save|set|earned|made|got|received|my|a|an|the|of|to|for|as|weekly|bi-?weekly|monthly|per\s+month|/mo|quarterly|annual|yearly|one-?time)\b",
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(RegExp(r"\b[A-Za-z0-9_-]+'s\b"), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    sourceName = _stripTrailingPunctuation(sourceName);
+    if (sourceName.isEmpty) {
+      sourceName = kind.label;
+    } else {
+      sourceName = sourceName
+          .split(' ')
+          .where((w) => w.isNotEmpty)
+          .map(_titleCaseWord)
+          .join(' ');
+    }
+
+    final saved = await _accountsDebtService.upsertIncomeOrGain(
+      ownerName: ownerName,
+      sourceName: sourceName,
+      kind: kind,
+      amount: amount,
+      frequency: frequency,
+    );
+
+    final rec = _accountsDebtService.buildRecommendation();
+    final summary = rec.summary;
+    final monthlyNote = saved.isOneTime
+        ? 'one-time gain'
+        : '${saved.frequency.label.toLowerCase()} (~$currencySymbol${saved.monthlyEquivalent.toStringAsFixed(0)}/mo)';
+
+    final buf = StringBuffer(
+      'Saved **${saved.displayLabel}** (${saved.kind.label}): '
+      '**$currencySymbol${saved.amount.toStringAsFixed(2)}** ($monthlyNote).\n',
+    );
+    if (summary.totalDebt > 0) {
+      final dateStr = rec.activePlan.estimatedPayoffDate != null
+          ? DateFormat.yMMM().format(rec.activePlan.estimatedPayoffDate!)
+          : '600+ mo';
+      buf.writeln(
+        '• Recurring income: **$currencySymbol${summary.recurringMonthlyIncome.toStringAsFixed(0)}/mo**'
+        '${summary.oneTimeGainsTotal > 0 ? ' • One-time gains: **$currencySymbol${summary.oneTimeGainsTotal.toStringAsFixed(0)}**' : ''}',
+      );
+      buf.writeln(
+        '• Predicted payoff (${rec.activePlan.strategy.label}): '
+        '**${rec.activePlan.hitMaxHorizon ? '600+ mo' : '${rec.activePlan.monthsToDebtFree} month(s)'}** '
+        '(est. **$dateStr**), saving **$currencySymbol${rec.activePlan.interestSavedVsMinimum.toStringAsFixed(0)}** in interest!',
+      );
+    }
+
+    return AssistantReply(
+      text: buf.toString().trim(),
+      actions: const [
+        AssistantAction(
+          label: 'Open Debt Planner',
+          routeOrAction: 'action:accounts_debt',
+        ),
+      ],
+    );
+  }
+
   Future<AssistantReply?> _tryHandleAddOrUpdateAccount(
     String input,
     String lower,
@@ -1484,6 +1692,12 @@ class AssistantService {
       'add transaction',
       'subscription',
       'budget',
+      'income',
+      'salary',
+      'capital gain',
+      'stock gain',
+      'dividend',
+      'bonus',
     ])) {
       return null;
     }
@@ -1707,6 +1921,10 @@ class AssistantService {
       'owe',
       'accounts',
       'credit card',
+      'when will i be debt',
+      'how long to pay',
+      'predict',
+      'gains',
     ]);
     if (!matchesDebt) return null;
 
@@ -1800,6 +2018,26 @@ class AssistantService {
       '• Weighted APR: **${summary.weightedApr.toStringAsFixed(2)}%** '
       '(~$currencySymbol${summary.monthlyInterestCost.toStringAsFixed(2)}/mo interest)\n',
     );
+    if (summary.hasIncomeOrGains) {
+      buf.writeln(
+        '• Recurring income: **$currencySymbol${summary.recurringMonthlyIncome.toStringAsFixed(2)}/mo**'
+        '${summary.oneTimeGainsTotal > 0 ? ' • One-time gains: **$currencySymbol${summary.oneTimeGainsTotal.toStringAsFixed(2)}**' : ''}'
+        '${summary.monthlyLivingExpenses > 0 ? ' • Expenses: **$currencySymbol${summary.monthlyLivingExpenses.toStringAsFixed(2)}/mo**' : ''}',
+      );
+      if (summary.totalDebt > 0) {
+        final payoffDate = rec.activePlan.estimatedPayoffDate != null
+            ? DateFormat.yMMM().format(rec.activePlan.estimatedPayoffDate!)
+            : '600+ mo';
+        buf.writeln(
+          '• Payoff prediction: **${rec.activePlan.hitMaxHorizon ? '600+ mo' : '${rec.activePlan.monthsToDebtFree} month(s)'}** '
+          '(est. **$payoffDate**) using +$currencySymbol${rec.incomeExtraMonthlyUsed.toStringAsFixed(0)}/mo from income'
+          '${rec.oneTimeGainsApplied > 0 ? ' & $currencySymbol${rec.oneTimeGainsApplied.toStringAsFixed(0)} gains' : ''}',
+        );
+      }
+    }
+    if (rec.cashFlowWarning != null) {
+      buf.writeln('• Note: ${rec.cashFlowWarning}');
+    }
 
     if (ownerFilter == null && summary.people.length > 1) {
       buf.writeln('\nBy person:');

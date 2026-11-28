@@ -23,6 +23,7 @@ class BackupRestoreResult {
   final int subscriptionsRestored;
   final int budgetsRestored;
   final int accountsRestored;
+  final int incomeEntriesRestored;
 
   const BackupRestoreResult({
     required this.transactionsRestored,
@@ -30,6 +31,7 @@ class BackupRestoreResult {
     required this.subscriptionsRestored,
     required this.budgetsRestored,
     required this.accountsRestored,
+    this.incomeEntriesRestored = 0,
   });
 }
 
@@ -181,6 +183,10 @@ class BackupService {
           .toList(),
       if (_accountsDebtService != null)
         'financialAccounts': _accountsDebtService.exportJsonList(),
+      if (_accountsDebtService != null)
+        'financialIncomeGains': _accountsDebtService.exportIncomeJsonList(),
+      if (_accountsDebtService != null)
+        'monthlyLivingExpenses': _accountsDebtService.monthlyLivingExpenses,
       if (_prefs != null)
         'learnedBarcodeCatalog': _prefs.getString('barcode_product_catalog_v1'),
       if (_prefs != null)
@@ -373,12 +379,26 @@ class BackupService {
       );
     }
 
+    var incomeRestored = 0;
+    final rawIncome = (payload['financialIncomeGains'] as List?) ?? const [];
+    if (_accountsDebtService != null && rawIncome.isNotEmpty) {
+      incomeRestored = await _accountsDebtService.importIncomeFromJsonList(
+        rawIncome,
+        replaceExisting: clearExisting,
+      );
+    }
+    final savedExpenses = (payload['monthlyLivingExpenses'] as num?)?.toDouble();
+    if (_accountsDebtService != null && savedExpenses != null) {
+      await _accountsDebtService.setMonthlyLivingExpenses(savedExpenses);
+    }
+
     return BackupRestoreResult(
       transactionsRestored: txRestored,
       lineItemsRestored: itemsRestored,
       subscriptionsRestored: subsRestored,
       budgetsRestored: budgetsRestored,
       accountsRestored: accountsRestored,
+      incomeEntriesRestored: incomeRestored,
     );
   }
 

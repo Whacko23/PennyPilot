@@ -399,5 +399,92 @@ Minimum Payment Due: \$65.00
         isTrue,
       );
     });
+
+    test(
+        'adds income, one-time gains, and living expenses to accelerate debt payoff prediction and persists in backup',
+        () async {
+      await accountsService.upsertAccount(
+        ownerName: 'Me',
+        ownerRelation: 'Self',
+        accountName: 'Sapphire Visa',
+        type: FinancialAccountType.creditCard,
+        balance: 6000.0,
+        aprPercent: 24.0,
+        minMonthlyPayment: 180.0,
+      );
+
+      final baselineOnly = accountsService.buildRecommendation();
+
+      await accountsService.upsertIncomeOrGain(
+        ownerName: 'Me',
+        sourceName: 'Primary Salary',
+        kind: IncomeSourceKind.salary,
+        amount: 4500.0,
+        frequency: IncomeFrequency.monthly,
+      );
+      await accountsService.upsertIncomeOrGain(
+        ownerName: 'Me',
+        sourceName: 'Stock Gain',
+        kind: IncomeSourceKind.capitalGain,
+        amount: 1200.0,
+        frequency: IncomeFrequency.oneTime,
+      );
+      await accountsService.setMonthlyLivingExpenses(3500.0);
+
+      final rec = accountsService.buildRecommendation();
+      expect(rec.summary.recurringMonthlyIncome, closeTo(4500.0, 0.01));
+      expect(rec.summary.oneTimeGainsTotal, closeTo(1200.0, 0.01));
+      expect(rec.summary.monthlyNetSurplus, closeTo(1000.0, 0.01));
+      expect(rec.incomeExtraMonthlyUsed, closeTo(820.0, 0.01));
+      expect(rec.oneTimeGainsApplied, closeTo(1200.0, 0.01));
+      expect(
+        rec.activePlan.monthsToDebtFree,
+        lessThan(baselineOnly.activePlan.monthsToDebtFree),
+      );
+      expect(
+        rec.activePlan.totalInterestPaid,
+        lessThan(baselineOnly.activePlan.totalInterestPaid),
+      );
+
+      // Assistant income/gain commands + payoff prediction
+      final rInc = await assistantService
+          .handleRequest('Add side hustle income \$400 monthly');
+      expect(rInc.text, contains('Side Hustle'));
+      expect(rInc.text, contains('4900'));
+
+      final rGain =
+          await assistantService.handleRequest('Add bonus gain \$500');
+      expect(rGain.text, contains('500.00'));
+      expect(rGain.text, contains('Predicted payoff'));
+
+      final rAsk = await assistantService
+          .handleRequest('How can I pay off my debt?');
+      expect(rAsk.text, contains('Recurring income'));
+      expect(rAsk.text, contains('Payoff prediction'));
+
+      // Backup export & restore preserves income/gains & expenses
+      final backup = BackupService(
+        null,
+        isar,
+        barcodeService,
+        reconciliationService,
+        prefs,
+        accountsService,
+      );
+      final outFile = File('${tempDir.path}/income_backup.json');
+      final exported =
+          await backup.exportFullBackupJson(share: false, outputDir: tempDir);
+      await exported.copy(outFile.path);
+
+      await backup.nuclearWipe();
+      expect(accountsService.getIncomeAndGains(), isEmpty);
+
+      final restored =
+          await backup.restoreFullBackupJson(outFile, clearExisting: false);
+      expect(restored.accountsRestored, 1);
+      expect(restored.incomeEntriesRestored, 4);
+      expect(accountsService.getIncomeAndGains().length, 4);
+      expect(accountsService.monthlyLivingExpenses, closeTo(3500.0, 0.01));
+    });
   });
 }
