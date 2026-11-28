@@ -14,6 +14,7 @@ import 'package:pennypilot/src/presentation/screens/transactions/add_transaction
 import 'package:pennypilot/src/presentation/screens/subscriptions/add_subscription_sheet.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/products_list_screen.dart';
 import 'package:pennypilot/src/presentation/screens/accounts/accounts_debt_screen.dart';
 import 'package:pennypilot/src/presentation/screens/assistant/assistant_screen.dart';
 import 'package:pennypilot/src/presentation/widgets/status_dialogs.dart';
@@ -165,6 +166,7 @@ class DashboardShell extends ConsumerWidget {
             ),
       floatingActionButton: selectedIndex < 3
           ? FloatingActionButton(
+              tooltip: 'Quick actions',
               onPressed: () => _showActionMenu(context, ref),
               child: const Icon(Icons.add),
             )
@@ -261,6 +263,18 @@ class DashboardShell extends ConsumerWidget {
                   Navigator.of(parentContext, rootNavigator: true).push(
                     MaterialPageRoute(
                         builder: (_) => const BankStatementImportScreen()),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.shopping_bag_outlined),
+                title: const Text('Product Lists'),
+                subtitle: const Text('Browse itemized products, prices & UPCs'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  Navigator.of(parentContext, rootNavigator: true).push(
+                    MaterialPageRoute(
+                        builder: (_) => const ProductsListScreen()),
                   );
                 },
               ),

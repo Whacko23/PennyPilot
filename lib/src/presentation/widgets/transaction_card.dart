@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/widgets/amount_display.dart';
 import 'package:pennypilot/src/presentation/widgets/confidence_badge.dart';
+import 'package:pennypilot/src/services/product_grouping_service.dart';
 import 'package:intl/intl.dart';
 
 /// Enhanced transaction card with confidence indicators and line items
@@ -11,6 +13,7 @@ class TransactionCard extends StatefulWidget {
   final bool showConfidence;
   final bool expandable;
   final bool isReconciled;
+  final List<ReceiptLineItemModel> lineItems;
 
   const TransactionCard({
     super.key,
@@ -19,6 +22,7 @@ class TransactionCard extends StatefulWidget {
     this.showConfidence = true,
     this.expandable = true,
     this.isReconciled = false,
+    this.lineItems = const [],
   });
 
   @override
@@ -149,6 +153,7 @@ class _TransactionCardState extends State<TransactionCard>
                     _buildAmountSection(theme, isIncome),
                   ],
                 ),
+                if (widget.lineItems.isNotEmpty) _buildLineItemPreview(theme),
                 if (widget.expandable && widget.transaction.hasLineItems)
                   _buildExpandableSection(theme),
                 if (widget.expandable && widget.transaction.hasLineItems)
@@ -220,6 +225,55 @@ class _TransactionCardState extends State<TransactionCard>
     );
   }
 
+  Widget _buildLineItemPreview(ThemeData theme) {
+    final previewItems = widget.lineItems
+        .where((li) =>
+            li.type == LineItemType.item &&
+            ProductGroupingService.isLikelyProductDescription(li.description))
+        .toList();
+    if (previewItems.isEmpty) return const SizedBox.shrink();
+
+    final summary = previewItems
+        .take(3)
+        .map((i) => i.description.trim())
+        .join(' • ');
+    final extraCount = previewItems.length - 3;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.shopping_bag_outlined,
+              size: 14,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                extraCount > 0
+                    ? '${previewItems.length} items: $summary (+$extraCount more)'
+                    : '${previewItems.length} item(s): $summary',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildExpandableSection(ThemeData theme) {
     return SizeTransition(
       sizeFactor: _expandAnimation,
@@ -238,6 +292,19 @@ class _TransactionCardState extends State<TransactionCard>
             ),
             child: Column(
               children: [
+                if (widget.lineItems.isNotEmpty) ...[
+                  ...widget.lineItems
+                      .where((li) =>
+                          li.type == LineItemType.item &&
+                          ProductGroupingService.isLikelyProductDescription(
+                              li.description))
+                      .map((li) => _buildBreakdownRow(
+                            context,
+                            li.description,
+                            li.amount,
+                          )),
+                  const Divider(height: 12),
+                ],
                 if (widget.transaction.subtotalAmount != null)
                   _buildBreakdownRow(
                       context, 'Subtotal', widget.transaction.subtotalAmount!),

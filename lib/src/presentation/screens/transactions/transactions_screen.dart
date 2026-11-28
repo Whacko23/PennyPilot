@@ -8,10 +8,12 @@ import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/products_list_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/transaction_details_screen.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
+import 'package:pennypilot/src/services/product_grouping_service.dart';
 
 class TransactionsScreen extends ConsumerStatefulWidget {
   const TransactionsScreen({super.key});
@@ -26,6 +28,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   int? _filterCategoryId;
   String _searchQuery = '';
   bool _isSearching = false;
+  bool _showProductsView = false;
   final TextEditingController _searchController = TextEditingController();
 
   @override
@@ -162,9 +165,59 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
               final itemsByTx = <int, List<ReceiptLineItemModel>>{};
               for (final li in allLineItems) {
-                if (li.type == LineItemType.item) {
+                if (li.type == LineItemType.item &&
+                    ProductGroupingService.isLikelyProductDescription(
+                        li.description)) {
                   itemsByTx.putIfAbsent(li.transactionId, () => []).add(li);
                 }
+              }
+              final totalProductCount = allLineItems
+                  .where((li) =>
+                      li.type == LineItemType.item &&
+                      ProductGroupingService.isLikelyProductDescription(
+                          li.description))
+                  .length;
+
+              final viewToggleSliver = SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: [
+                      const ButtonSegment<bool>(
+                        value: false,
+                        icon: Icon(Icons.receipt_long_outlined, size: 16),
+                        label: Text('Transactions'),
+                      ),
+                      ButtonSegment<bool>(
+                        value: true,
+                        icon: const Icon(Icons.shopping_bag_outlined, size: 16),
+                        label: Text(
+                          totalProductCount > 0
+                              ? 'Products ($totalProductCount)'
+                              : 'Products',
+                        ),
+                      ),
+                    ],
+                    selected: {_showProductsView},
+                    onSelectionChanged: (sel) =>
+                        setState(() => _showProductsView = sel.first),
+                  ),
+                ),
+              );
+
+              if (_showProductsView) {
+                return SliverMainAxisGroup(
+                  slivers: [
+                    viewToggleSliver,
+                    SliverFillRemaining(
+                      child: ProductsListBody(
+                        externalSearchQuery: _searchQuery,
+                        showSearchBar: !_isSearching,
+                      ),
+                    ),
+                  ],
+                );
               }
 
               var filteredTransactions = transactions.where((t) {
@@ -231,6 +284,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
               return SliverMainAxisGroup(
                 slivers: [
+                  viewToggleSliver,
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -238,7 +292,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           _buildRefinedSummary(context, filteredTransactions),
                     ),
                   ),
-                  ..._buildGroupedList(context, filteredTransactions, l10n),
+                  ..._buildGroupedList(
+                    context,
+                    filteredTransactions,
+                    l10n,
+                    itemsByTx,
+                  ),
                   const SliverToBoxAdapter(child: SizedBox(height: 100)),
                 ],
               );
@@ -255,8 +314,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     );
   }
 
-  List<Widget> _buildGroupedList(BuildContext context,
-      List<TransactionModel> transactions, AppLocalizations l10n) {
+  List<Widget> _buildGroupedList(
+    BuildContext context,
+    List<TransactionModel> transactions,
+    AppLocalizations l10n,
+    Map<int, List<ReceiptLineItemModel>> itemsByTx,
+  ) {
     if (transactions.isEmpty) {
       return [
         SliverFillRemaining(
@@ -284,7 +347,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           padding: const EdgeInsets.only(bottom: 20),
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate(
-              (context, index) => _buildTransactionItem(transactions[index]),
+              (context, index) => _buildTransactionItem(
+                transactions[index],
+                itemsByTx[transactions[index].id] ?? const [],
+              ),
               childCount: transactions.length,
             ),
           ),
@@ -318,7 +384,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           ),
           SliverList(
             delegate: SliverChildBuilderDelegate(
-              (context, index) => _buildTransactionItem(groups[date]![index]),
+              (context, index) {
+                final tx = groups[date]![index];
+                return _buildTransactionItem(tx, itemsByTx[tx.id] ?? const []);
+              },
               childCount: groups[date]!.length,
             ),
           ),
@@ -327,7 +396,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     }).toList();
   }
 
-  Widget _buildTransactionItem(TransactionModel transaction) {
+  Widget _buildTransactionItem(
+    TransactionModel transaction,
+    List<ReceiptLineItemModel> lineItems,
+  ) {
     final isReconciled = ref
             .read(transactionReconciliationServiceProvider)
             .getLink(transaction.id)
@@ -338,6 +410,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       showConfidence: true,
       expandable: true,
       isReconciled: isReconciled,
+      lineItems: lineItems,
       onTap: () {
         Navigator.of(context, rootNavigator: true).push(
           MaterialPageRoute(

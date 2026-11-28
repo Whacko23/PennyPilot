@@ -11,6 +11,7 @@ import 'package:pennypilot/src/services/budget_service.dart';
 import 'package:pennypilot/src/services/categorization_service.dart';
 import 'package:pennypilot/src/services/llm_extraction_service.dart';
 import 'package:pennypilot/src/services/merchant_normalization_service.dart';
+import 'package:pennypilot/src/services/product_grouping_service.dart';
 import 'package:pennypilot/src/services/subscription_intelligence_service.dart';
 import 'package:pennypilot/src/services/transaction_reconciliation_service.dart';
 
@@ -52,6 +53,7 @@ class AssistantService {
   final BudgetService _budgetService;
   final TransactionReconciliationService _reconciliationService;
   final AccountsDebtService _accountsDebtService;
+  final ProductGroupingService _groupingService;
 
   String? _pendingBarcode;
   String? _pendingRawDescription;
@@ -69,10 +71,12 @@ class AssistantService {
     BudgetService? budgetService,
     TransactionReconciliationService? reconciliationService,
     AccountsDebtService? accountsDebtService,
+    ProductGroupingService? groupingService,
   ])  : _budgetService = budgetService ?? BudgetService(_isar),
         _reconciliationService =
             reconciliationService ?? TransactionReconciliationService(),
-        _accountsDebtService = accountsDebtService ?? AccountsDebtService();
+        _accountsDebtService = accountsDebtService ?? AccountsDebtService(),
+        _groupingService = groupingService ?? ProductGroupingService();
 
   void resetConversationContext() {
     _pendingBarcode = null;
@@ -86,8 +90,13 @@ class AssistantService {
   Future<AssistantReply> handleRequest(
     String userInput, {
     String currencySymbol = '\$',
+    DateTime? now,
   }) async {
-    final reply = await _routeRequest(userInput, currencySymbol: currencySymbol);
+    final reply = await _routeRequest(
+      userInput,
+      currencySymbol: currencySymbol,
+      now: now,
+    );
     if (userInput.trim().isNotEmpty) {
       _chatHistory.add((isUser: true, text: userInput.trim()));
       _chatHistory.add((isUser: false, text: reply.text));
@@ -101,7 +110,9 @@ class AssistantService {
   Future<AssistantReply> _routeRequest(
     String userInput, {
     required String currencySymbol,
+    DateTime? now,
   }) async {
+    final effectiveNow = now ?? DateTime.now();
     final input = userInput.trim();
     if (input.isEmpty) {
       return const AssistantReply(
@@ -190,8 +201,34 @@ class AssistantService {
     if (debtReply != null) return debtReply;
 
     // 11. Cross-receipt item-level spending queries (e.g. "how much did I spend on milk?")
-    final itemSpendReply = await _tryHandleItemSpendQuery(input, lower, currencySymbol);
+    final itemSpendReply = await _tryHandleItemSpendQuery(
+      input,
+      lower,
+      currencySymbol,
+      now: effectiveNow,
+    );
     if (itemSpendReply != null) return itemSpendReply;
+
+    // 11b. Frequent / most-bought staple items across stores
+    if (_matchesAny(lower, [
+      'most bought',
+      'buy most',
+      'frequently bought',
+      'frequent items',
+      'frequent products',
+      'top items',
+      'top products',
+      'most purchased',
+      'most frequent',
+      'product list',
+      'product lists',
+    ])) {
+      return _buildFrequentProductsReport(
+        lower,
+        currencySymbol,
+        now: effectiveNow,
+      );
+    }
 
     // 12. Query itemized receipt items (e.g. "what did I buy at Walmart?", "show Walmart receipt items")
     final receiptItemsReply = await _tryHandleReceiptItemsQuery(lower, currencySymbol);
@@ -1133,23 +1170,162 @@ class AssistantService {
     );
   }
 
+  bool _matchesTimeframe(DateTime date, String lower, DateTime now) {
+    if (lower.contains('this month')) {
+      return date.year == now.year && date.month == now.month;
+    }
+    if (lower.contains('last month')) {
+      final prevMonth = DateTime(now.year, now.month - 1, 1);
+      return date.year == prevMonth.year && date.month == prevMonth.month;
+    }
+    if (lower.contains('30 days') || lower.contains('past 30')) {
+      final cutoff = now.subtract(const Duration(days: 30));
+      return !date.isBefore(cutoff);
+    }
+    return true;
+  }
+
+  String _timeframeLabel(String lower) {
+    if (lower.contains('this month')) return 'this month';
+    if (lower.contains('last month')) return 'last month';
+    if (lower.contains('30 days') || lower.contains('past 30')) {
+      return 'in the last 30 days';
+    }
+    return 'across all saved receipts';
+  }
+
+  Future<AssistantReply> _buildFrequentProductsReport(
+    String lower,
+    String currencySymbol, {
+    required DateTime now,
+  }) async {
+    final allItems = await _isar.receiptLineItemModels
+        .filter()
+        .typeEqualTo(LineItemType.item)
+        .findAll();
+    final txs = await _isar.transactionModels.where().findAll();
+    final txById = {for (final tx in txs) tx.id: tx};
+
+    final grouped = <String,
+        ({
+          String groupName,
+          int count,
+          double totalSpent,
+          Set<String> stores,
+          Set<String> variants,
+        })>{};
+
+    for (final item in allItems) {
+      if (!ProductGroupingService.isLikelyProductDescription(item.description)) {
+        continue;
+      }
+      final tx = txById[item.transactionId];
+      final date = tx?.date ?? item.createdAt;
+      if (!_matchesTimeframe(date, lower, now)) continue;
+
+      final meta = _barcodeService.getLineItemMetadata(item.id);
+      final groupName = _groupingService.groupFor(
+        item.description,
+        rawDescription: meta?.rawDescription,
+      );
+      final key = groupName.toLowerCase();
+      final existing = grouped[key];
+      final store = tx?.merchantName ?? 'Receipt';
+      final variant = item.description.trim();
+
+      if (existing == null) {
+        grouped[key] = (
+          groupName: groupName,
+          count: 1,
+          totalSpent: item.amount,
+          stores: {store},
+          variants: {variant},
+        );
+      } else {
+        existing.stores.add(store);
+        existing.variants.add(variant);
+        grouped[key] = (
+          groupName: existing.groupName,
+          count: existing.count + 1,
+          totalSpent: existing.totalSpent + item.amount,
+          stores: existing.stores,
+          variants: existing.variants,
+        );
+      }
+    }
+
+    final tfLabel = _timeframeLabel(lower);
+    if (grouped.isEmpty) {
+      return AssistantReply(
+        text: 'No itemized products found $tfLabel yet. Scan a receipt to build your frequent items list.',
+        actions: const [
+          AssistantAction(label: 'Open Product Lists', routeOrAction: 'action:products'),
+          AssistantAction(label: 'Scan Receipt', routeOrAction: 'action:scan_receipt'),
+        ],
+      );
+    }
+
+    final ranked = grouped.values.toList()
+      ..sort((a, b) {
+        final cnt = b.count.compareTo(a.count);
+        return cnt != 0 ? cnt : b.totalSpent.compareTo(a.totalSpent);
+      });
+
+    final totalSpend =
+        ranked.fold<double>(0.0, (sum, entry) => sum + entry.totalSpent);
+    final totalPurchases =
+        ranked.fold<int>(0, (sum, entry) => sum + entry.count);
+
+    final buf = StringBuffer(
+      'Most bought items ($tfLabel — **$totalPurchases** purchase(s), **$currencySymbol${totalSpend.toStringAsFixed(2)}**):\n',
+    );
+    for (final entry in ranked.take(8)) {
+      final stores = (entry.stores.toList()..sort()).join(', ');
+      final extraVariants = ProductGroupingService.deduplicateVariants(
+        entry.variants,
+      )
+          .where((v) => v.toLowerCase() != entry.groupName.toLowerCase())
+          .take(2)
+          .join(', ');
+      final variantSuffix =
+          extraVariants.isNotEmpty ? ' ($extraVariants)' : '';
+      buf.writeln(
+        '• **${entry.groupName}** — **${entry.count}x** ($currencySymbol${entry.totalSpent.toStringAsFixed(2)}) at $stores$variantSuffix',
+      );
+    }
+
+    return AssistantReply(
+      text: buf.toString().trim(),
+      actions: const [
+        AssistantAction(label: 'Open Product Lists', routeOrAction: 'action:products'),
+        AssistantAction(label: 'View Transactions', routeOrAction: '/transactions'),
+      ],
+    );
+  }
+
   Future<AssistantReply?> _tryHandleItemSpendQuery(
     String input,
     String lower,
-    String currencySymbol,
-  ) async {
+    String currencySymbol, {
+    required DateTime now,
+  }) async {
     // Let "what did I buy at <merchant>" route cleanly to receipt item listing.
     if (lower.contains('what did i buy')) return null;
 
     final itemQueryMatch = RegExp(
-      r'(?:how much did i spend on|spent on|did i ever buy|have i bought|search items? for)\s+(.+?)\??$',
+      r'(?:how much did i spend on|spent on|how many times did i buy|did i ever buy|have i bought|search items? for)\s+(.+?)\??$',
       caseSensitive: false,
     ).firstMatch(input.trim());
     if (itemQueryMatch == null) return null;
 
     var term = _stripTrailingPunctuation(itemQueryMatch.group(1)!).toLowerCase();
     term = term
-        .replaceAll(RegExp(r'\b(this month|last month|ever|recently)\b'), '')
+        .replaceAll(
+          RegExp(
+            r'\b(in the last 30 days|last 30 days|past 30 days|this month|last month|ever|recently)\b',
+          ),
+          '',
+        )
         .trim();
     if (term.startsWith('at ') || term.length < 2) return null;
 
@@ -1157,31 +1333,82 @@ class AssistantService {
         .filter()
         .typeEqualTo(LineItemType.item)
         .findAll();
-    final matched = allItems
-        .where((i) => i.description.toLowerCase().contains(term))
-        .toList();
+    final txs = await _isar.transactionModels.where().findAll();
+    final txById = {for (final tx in txs) tx.id: tx};
+
+    final matched = <({
+      ReceiptLineItemModel item,
+      TransactionModel? tx,
+      String groupName,
+      DateTime date,
+    })>[];
+
+    for (final item in allItems) {
+      if (!ProductGroupingService.isLikelyProductDescription(item.description)) {
+        continue;
+      }
+      final tx = txById[item.transactionId];
+      final date = tx?.date ?? item.createdAt;
+      if (!_matchesTimeframe(date, lower, now)) continue;
+
+      final meta = _barcodeService.getLineItemMetadata(item.id);
+      final groupName = _groupingService.groupFor(
+        item.description,
+        rawDescription: meta?.rawDescription,
+      );
+      final matchesDesc = item.description.toLowerCase().contains(term);
+      final matchesRaw =
+          meta?.rawDescription?.toLowerCase().contains(term) ?? false;
+      final matchesGroup = groupName.toLowerCase().contains(term);
+      if (matchesDesc || matchesRaw || matchesGroup) {
+        matched.add((
+          item: item,
+          tx: tx,
+          groupName: groupName,
+          date: date,
+        ));
+      }
+    }
+
+    matched.sort((a, b) => b.date.compareTo(a.date));
+    final tfLabel = _timeframeLabel(lower);
 
     if (matched.isEmpty) {
       return AssistantReply(
-        text: 'I did not find any saved receipt line items matching "$term".',
+        text:
+            'I did not find any saved receipt line items matching "$term" ($tfLabel).',
+        actions: const [
+          AssistantAction(
+              label: 'Open Product Lists', routeOrAction: 'action:products'),
+        ],
       );
     }
 
-    final total = matched.fold<double>(0.0, (s, i) => s + i.amount);
+    final total = matched.fold<double>(0.0, (s, e) => s + e.item.amount);
+    final stores = <String>{
+      for (final m in matched) m.tx?.merchantName ?? 'Receipt',
+    }.toList()
+      ..sort();
+    final displayTerm = matched
+            .every((m) => m.groupName.toLowerCase() == matched.first.groupName.toLowerCase())
+        ? matched.first.groupName
+        : term;
+
     final buf = StringBuffer(
-      'Found **${matched.length}** purchase(s) matching "$term" totaling **$currencySymbol${total.toStringAsFixed(2)}**:\n',
+      'Found **${matched.length}** purchase(s) for **$displayTerm** ($tfLabel) '
+      'across ${stores.join(', ')} totaling **$currencySymbol${total.toStringAsFixed(2)}**:\n',
     );
-    for (final it in matched.take(8)) {
-      final tx = await _isar.transactionModels.get(it.transactionId);
-      final where = tx != null
-          ? '${tx.merchantName} (${DateFormat.MMMd().format(tx.date)})'
+    for (final entry in matched.take(8)) {
+      final where = entry.tx != null
+          ? '${entry.tx!.merchantName} (${DateFormat.MMMd().format(entry.tx!.date)})'
           : 'Receipt';
       buf.writeln(
-          '• ${it.description} — $currencySymbol${it.amount.toStringAsFixed(2)} at $where');
+          '• ${entry.item.description} — $currencySymbol${entry.item.amount.toStringAsFixed(2)} at $where');
     }
     return AssistantReply(
       text: buf.toString().trim(),
       actions: const [
+        AssistantAction(label: 'Open Product Lists', routeOrAction: 'action:products'),
         AssistantAction(label: 'View Transactions', routeOrAction: '/transactions'),
       ],
     );

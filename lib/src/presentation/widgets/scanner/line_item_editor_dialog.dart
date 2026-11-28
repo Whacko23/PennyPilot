@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:isar/isar.dart';
+import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
+import 'package:pennypilot/src/data/models/transaction_model.dart';
+import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/services/barcode_product_service.dart';
 import 'package:pennypilot/src/services/barcode_scan_helper.dart';
 
@@ -42,6 +46,66 @@ Future<LineItemEditorResult?> showLineItemEditorDialog({
       allowDelete: allowDelete,
     ),
   );
+}
+
+/// Opens [showLineItemEditorDialog] for a saved [ReceiptLineItemModel] and
+/// applies edit/barcode-learning or deletion in Isar. Returns `true` when changed.
+Future<bool> editOrIdentifySavedLineItem({
+  required BuildContext context,
+  required Isar isar,
+  required BarcodeProductService barcodeService,
+  required ReceiptLineItemModel item,
+  required String currency,
+}) async {
+  final meta = barcodeService.getLineItemMetadata(item.id);
+  final symbol = CurrencyInfo.getSymbol(currency);
+  final res = await showLineItemEditorDialog(
+    context: context,
+    barcodeService: barcodeService,
+    title: 'Edit / Identify Product',
+    initialDescription: item.description,
+    initialAmount: item.amount,
+    initialBarcode: meta?.barcode,
+    rawDescription: meta?.rawDescription,
+    currencySymbol: symbol,
+    allowDelete: true,
+  );
+  if (res == null) return false;
+
+  if (res.deleted) {
+    await isar.writeTxn(() async {
+      await isar.receiptLineItemModels.delete(item.id);
+      final remaining = await isar.receiptLineItemModels
+          .filter()
+          .transactionIdEqualTo(item.transactionId)
+          .typeEqualTo(LineItemType.item)
+          .count();
+      if (remaining == 0) {
+        final tx = await isar.transactionModels.get(item.transactionId);
+        if (tx != null) {
+          tx.hasLineItems = false;
+          await isar.transactionModels.put(tx);
+        }
+      }
+    });
+    await barcodeService.removeLineItemMetadata(item.id);
+    return true;
+  }
+
+  await isar.writeTxn(() async {
+    item.description = res.description;
+    item.amount = res.amount;
+    await isar.receiptLineItemModels.put(item);
+  });
+
+  await barcodeService.teachProduct(
+    barcode: res.barcode,
+    rawText: meta?.rawDescription ?? item.description,
+    productName: res.description,
+    targetLineItemId: item.id,
+    isar: isar,
+  );
+  return true;
 }
 
 class _LineItemEditorDialog extends StatefulWidget {

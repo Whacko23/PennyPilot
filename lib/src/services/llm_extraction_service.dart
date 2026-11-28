@@ -608,6 +608,94 @@ class LLMExtractionService extends ChangeNotifier {
     }
   }
 
+  /// Uses the active on-device GGUF LLM to classify receipt line items into
+  /// short canonical staple groups (e.g. "Great Value Whole Milk" -> "Milk").
+  Future<Map<String, String>> classifyItemGroups({
+    required List<String> descriptions,
+    List<String> existingGroups = const [],
+  }) async {
+    if (!isInitialized || !isEnabled || descriptions.isEmpty) {
+      return const {};
+    }
+    try {
+      final result = <String, String>{};
+      final unique = <String>[];
+      final seen = <String>{};
+      for (final d in descriptions) {
+        final clean = d.trim();
+        if (clean.isEmpty) continue;
+        final lower = clean.toLowerCase();
+        if (seen.add(lower)) {
+          unique.add(clean);
+        }
+        if (unique.length >= 16) break;
+      }
+      if (unique.isEmpty) return const {};
+
+      final hintGroups = existingGroups.take(24).join(', ');
+      for (var i = 0; i < unique.length; i += 8) {
+        final batch = unique.sublist(i, (i + 8).clamp(0, unique.length));
+        final prompt =
+            'Group each retail receipt item into a short 1-2 word staple product name '
+            '(e.g. "Great Value Whole Milk" -> "Milk", "Foodtown 2% Milk" -> "Milk", '
+            '"Organic Honeycrisp Apples" -> "Apples"). '
+            '${hintGroups.isNotEmpty ? 'Prefer existing groups when matching: $hintGroups. ' : ''}'
+            'Return ONLY a compact JSON object mapping exact input string to canonical group name:\n'
+            '${jsonEncode(batch)}';
+
+        final completion = await _engine!
+            .complete(
+              [
+                const LlamaChatMessage.fromText(
+                  role: LlamaChatRole.system,
+                  text:
+                      'You classify receipt items into concise 1-2 word household staple group names so cross-store variants merge together. Output compact JSON object only.',
+                ),
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text: prompt,
+                ),
+              ],
+              enableThinking: false,
+              params: const GenerationParams(
+                maxTokens: 200,
+                temp: 0.1,
+              ),
+            )
+            .timeout(
+              const Duration(seconds: 25),
+              onTimeout: () {
+                _engine?.cancelGeneration();
+                throw TimeoutException('LLM item group classification timed out.');
+              },
+            );
+
+        final cleaned = completion.text
+            .replaceAll(RegExp(r'```json\s*', caseSensitive: false), '')
+            .replaceAll('```', '')
+            .trim();
+        final jsonStr = RegExp(r'\{.*\}', dotAll: true).stringMatch(cleaned);
+        if (jsonStr == null) continue;
+
+        final decoded = jsonDecode(jsonStr);
+        if (decoded is! Map) continue;
+        for (final raw in batch) {
+          final mapped = decoded[raw]?.toString().trim();
+          if (mapped != null &&
+              mapped.isNotEmpty &&
+              mapped.length <= 32 &&
+              RegExp(r'[a-zA-Z]').hasMatch(mapped)) {
+            result[raw] = mapped;
+          }
+        }
+      }
+      return result;
+    } catch (e) {
+      _logger.fine('Item group classification skipped: $e');
+      return const {};
+    }
+  }
+
   /// Extract transaction data from receipt/email text using the on-device LLM.
   Future<LLMExtractionResult?> extractFromText(String text) async {
     if (!isInitialized || !isEnabled) {

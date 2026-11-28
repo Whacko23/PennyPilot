@@ -12,7 +12,6 @@ import 'package:pennypilot/src/presentation/screens/transactions/split_transacti
 import 'package:intl/intl.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:isar/isar.dart';
 import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
@@ -972,58 +971,16 @@ class _ReceiptItemsCard extends ConsumerWidget {
     ReceiptLineItemModel item,
     LineItemMetadata? meta,
   ) async {
-    final symbol = CurrencyInfo.getSymbol(currency);
-    final barcodeService = ref.read(barcodeProductServiceProvider);
-    final res = await showLineItemEditorDialog(
+    final changed = await editOrIdentifySavedLineItem(
       context: context,
-      barcodeService: barcodeService,
-      title: 'Edit / Identify Product',
-      initialDescription: item.description,
-      initialAmount: item.amount,
-      initialBarcode: meta?.barcode,
-      rawDescription: meta?.rawDescription,
-      currencySymbol: symbol,
-      allowDelete: true,
+      isar: ref.read(isarProvider),
+      barcodeService: ref.read(barcodeProductServiceProvider),
+      item: item,
+      currency: currency,
     );
-
-    if (res == null) return;
-    final isar = ref.read(isarProvider);
-
-    if (res.deleted) {
-      await isar.writeTxn(() async {
-        await isar.receiptLineItemModels.delete(item.id);
-        final remaining = await isar.receiptLineItemModels
-            .filter()
-            .transactionIdEqualTo(transactionId)
-            .typeEqualTo(LineItemType.item)
-            .count();
-        if (remaining == 0) {
-          final tx = await isar.transactionModels.get(transactionId);
-          if (tx != null) {
-            tx.hasLineItems = false;
-            await isar.transactionModels.put(tx);
-          }
-        }
-      });
-      await barcodeService.removeLineItemMetadata(item.id);
+    if (changed) {
       ref.invalidate(lineItemsForTransactionProvider(transactionId));
-      return;
     }
-
-    await isar.writeTxn(() async {
-      item.description = res.description;
-      item.amount = res.amount;
-      await isar.receiptLineItemModels.put(item);
-    });
-
-    await barcodeService.teachProduct(
-      barcode: res.barcode,
-      rawText: meta?.rawDescription ?? item.description,
-      productName: res.description,
-      targetLineItemId: item.id,
-      isar: isar,
-    );
-    ref.invalidate(lineItemsForTransactionProvider(transactionId));
   }
 }
 

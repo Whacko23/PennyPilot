@@ -7,6 +7,7 @@ import 'package:pennypilot/src/data/models/subscription_model.dart';
 import 'package:pennypilot/src/services/barcode_product_service.dart';
 import 'package:pennypilot/src/services/accounts_debt_service.dart';
 import 'package:pennypilot/src/services/assistant_service.dart';
+import 'package:pennypilot/src/services/product_grouping_service.dart';
 import 'package:pennypilot/src/services/merchant_normalization_service.dart';
 import 'package:pennypilot/src/services/subscription_intelligence_service.dart';
 import 'package:pennypilot/src/services/receipt_extraction_service.dart';
@@ -74,6 +75,13 @@ final accountsDebtServiceProvider =
   return AccountsDebtService(prefs);
 });
 
+// Cross-store canonical product grouping service (rules + local overrides + local LLM)
+final productGroupingServiceProvider =
+    ChangeNotifierProvider<ProductGroupingService>((ref) {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  return ProductGroupingService(prefs);
+});
+
 // Conversational assistant bot provider with local DB/barcode/budget/reconciliation/LLM tool execution
 final assistantServiceProvider = Provider<AssistantService>((ref) {
   final isar = ref.watch(isarProvider);
@@ -85,6 +93,7 @@ final assistantServiceProvider = Provider<AssistantService>((ref) {
   final budgetService = ref.watch(budgetServiceProvider);
   final reconciliationService = ref.watch(transactionReconciliationServiceProvider);
   final accountsDebtService = ref.watch(accountsDebtServiceProvider);
+  final groupingService = ref.watch(productGroupingServiceProvider);
   return AssistantService(
     isar,
     barcodeService,
@@ -95,6 +104,7 @@ final assistantServiceProvider = Provider<AssistantService>((ref) {
     budgetService,
     reconciliationService,
     accountsDebtService,
+    groupingService,
   );
 });
 

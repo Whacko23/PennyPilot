@@ -10,6 +10,7 @@ import 'package:pennypilot/src/presentation/screens/accounts/accounts_debt_scree
 import 'package:pennypilot/src/presentation/screens/settings/local_llm_settings_screen.dart';
 import 'package:pennypilot/src/presentation/screens/settings/settings_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/products_list_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
 import 'package:pennypilot/src/services/assistant_service.dart';
 
@@ -220,6 +221,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     if (target == 'action:accounts_debt') {
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(builder: (_) => const AccountsDebtScreen()),
+      );
+      return;
+    }
+    if (target == 'action:products') {
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute(builder: (_) => const ProductsListScreen()),
       );
       return;
     }

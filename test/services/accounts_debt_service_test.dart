@@ -13,6 +13,7 @@ import 'package:pennypilot/src/services/barcode_product_service.dart';
 import 'package:pennypilot/src/services/budget_service.dart';
 import 'package:pennypilot/src/services/categorization_service.dart';
 import 'package:pennypilot/src/services/merchant_normalization_service.dart';
+import 'package:pennypilot/src/services/product_grouping_service.dart';
 import 'package:pennypilot/src/services/subscription_intelligence_service.dart';
 import 'package:pennypilot/src/services/transaction_reconciliation_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -63,6 +64,7 @@ void main() {
       BudgetService(isar),
       reconciliationService,
       accountsService,
+      ProductGroupingService(prefs),
     );
   });
 
@@ -295,6 +297,107 @@ Minimum Payment Due: \$65.00
       expect(familyQuery.text, contains('10900.00'));
       expect(familyQuery.text, contains('Sarah'));
       expect(familyQuery.text, contains('Mom'));
+    });
+
+    test(
+        'aggregates cross-store milk purchases by month and answers most frequently bought items',
+        () async {
+      final nov = DateTime(2026, 11, 20);
+      final oct = DateTime(2026, 10, 10);
+
+      await isar.writeTxn(() async {
+        final txWal = await isar.transactionModels.put(TransactionModel()
+          ..merchantName = 'Walmart'
+          ..amount = 14.72
+          ..date = nov
+          ..kind = TransactionKind.expense
+          ..origin = TransactionOrigin.imported
+          ..hasLineItems = true
+          ..createdAt = nov);
+        final txFood = await isar.transactionModels.put(TransactionModel()
+          ..merchantName = 'Foodtown'
+          ..amount = 8.58
+          ..date = nov
+          ..kind = TransactionKind.expense
+          ..origin = TransactionOrigin.imported
+          ..hasLineItems = true
+          ..createdAt = nov);
+        final txOct = await isar.transactionModels.put(TransactionModel()
+          ..merchantName = 'Walmart'
+          ..amount = 5.47
+          ..date = oct
+          ..kind = TransactionKind.expense
+          ..origin = TransactionOrigin.imported
+          ..hasLineItems = true
+          ..createdAt = oct);
+
+        for (var i = 0; i < 4; i++) {
+          await isar.receiptLineItemModels.put(ReceiptLineItemModel()
+            ..transactionId = txWal
+            ..description = 'Great Value Whole Milk'
+            ..amount = 3.68
+            ..type = LineItemType.item
+            ..order = i
+            ..createdAt = nov);
+        }
+        for (var i = 0; i < 2; i++) {
+          await isar.receiptLineItemModels.put(ReceiptLineItemModel()
+            ..transactionId = txFood
+            ..description = 'Foodtown 2% Milk'
+            ..amount = 4.29
+            ..type = LineItemType.item
+            ..order = i
+            ..createdAt = nov);
+        }
+        await isar.receiptLineItemModels.put(ReceiptLineItemModel()
+          ..transactionId = txOct
+          ..description = 'Great Value Whole Milk'
+          ..amount = 3.50
+          ..type = LineItemType.item
+          ..order = 0
+          ..createdAt = oct);
+        await isar.receiptLineItemModels.put(ReceiptLineItemModel()
+          ..transactionId = txOct
+          ..description = 'Organic Bananas'
+          ..amount = 1.97
+          ..type = LineItemType.item
+          ..order = 1
+          ..createdAt = oct);
+        await isar.receiptLineItemModels.put(ReceiptLineItemModel()
+          ..transactionId = txFood
+          ..description = 'Thank you!'
+          ..amount = 0.00
+          ..type = LineItemType.item
+          ..order = 99
+          ..createdAt = nov);
+      });
+
+      final milkMonth = await assistantService.handleRequest(
+        'How much did I spend on milk this month?',
+        now: DateTime(2026, 11, 27),
+      );
+      expect(milkMonth.text, contains('**6**'));
+      expect(milkMonth.text, contains('**Milk**'));
+      expect(milkMonth.text, contains('23.30'));
+      expect(milkMonth.text, contains('Foodtown'));
+      expect(milkMonth.text, contains('Walmart'));
+      expect(
+        milkMonth.actions.any((a) => a.routeOrAction == 'action:products'),
+        isTrue,
+      );
+
+      final frequent = await assistantService.handleRequest(
+        'What do I buy most frequently?',
+        now: DateTime(2026, 11, 27),
+      );
+      expect(frequent.text, contains('**Milk**'));
+      expect(frequent.text, contains('**7x**'));
+      expect(frequent.text, contains('Bananas'));
+      expect(frequent.text, isNot(contains('Thank you!')));
+      expect(
+        frequent.actions.any((a) => a.routeOrAction == 'action:products'),
+        isTrue,
+      );
     });
   });
 }

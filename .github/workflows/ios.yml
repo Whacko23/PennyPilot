@@ -28,13 +28,25 @@ jobs:
       - name: Get Flutter dependencies
         run: flutter pub get
 
+      - name: Ensure Secrets config exists
+        env:
+          SECRETS_DART: ${{ secrets.SECRETS_DART }}
+        run: |
+          if [ -n "$SECRETS_DART" ]; then
+            printf '%s\n' "$SECRETS_DART" > lib/src/config/secrets.dart
+          elif [ ! -f lib/src/config/secrets.dart ]; then
+            cp lib/src/config/secrets.dart.example lib/src/config/secrets.dart
+          fi
+
       - name: Analyze & Test
         run: |
           flutter analyze
-          flutter test --no-pub
+          flutter test --no-pub -j 1
 
       - name: Build unsigned iOS release bundle & package .ipa
         run: |
+          flutter build ios --config-only --release --no-codesign
+          (cd ios && pod install --repo-update)
           flutter build ios --release --no-codesign
           rm -rf Payload build/ios/ipa
           mkdir -p Payload build/ios/ipa
