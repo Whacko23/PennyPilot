@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pennypilot/src/data/models/budget_model.dart';
+import 'package:pennypilot/src/data/models/category_model.dart';
 import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
 import 'package:pennypilot/src/data/models/subscription_model.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
+import 'package:pennypilot/src/presentation/providers/budget_provider.dart';
 import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/providers/theme_provider.dart';
 import 'package:pennypilot/src/presentation/screens/accounts/accounts_debt_screen.dart';
+import 'package:pennypilot/src/presentation/screens/budgets/budgets_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/wallet_tap_setup_screen.dart';
+import 'package:pennypilot/src/services/budget_service.dart';
+import 'package:pennypilot/src/services/wallet_tap_service.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/add_transaction_sheet.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/products_list_screen.dart';
@@ -708,6 +715,230 @@ void main() {
       find.text('Include Income & Gains in Payoff Prediction'),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('BudgetsScreen displays category progress bars and opens editor safely',
+      (tester) async {
+    final groceries = CategoryModel()
+      ..id = 1
+      ..name = 'Groceries'
+      ..icon = 'shopping_cart'
+      ..color = '#4CAF50'
+      ..createdAt = DateTime(2026, 11, 1);
+
+    final overallBudget = BudgetModel()
+      ..categoryId = null
+      ..limitAmount = 2000
+      ..period = BudgetPeriod.monthly
+      ..createdAt = DateTime(2026, 11, 1);
+    final catBudget = BudgetModel()
+      ..categoryId = 1
+      ..limitAmount = 400
+      ..period = BudgetPeriod.monthly
+      ..rollover = true
+      ..createdAt = DateTime(2026, 11, 1);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          categoriesProvider.overrideWith((_) => Stream.value([groceries])),
+          safeToSpendProvider.overrideWith(
+            (_) async => SafeToSpendResult(
+              isBudgetSet: true,
+              dailySafeAmount: 50,
+              remainingMonthly: 1200,
+              totalLimit: 2000,
+              spentSoFar: 800,
+            ),
+          ),
+          budgetStatusesProvider.overrideWith(
+            (_) async => [
+              BudgetStatus(
+                budget: overallBudget,
+                category: null,
+                spent: 800,
+                effectiveLimit: 2000,
+                remaining: 1200,
+                percentUsed: 40,
+              ),
+              BudgetStatus(
+                budget: catBudget,
+                category: groceries,
+                spent: 350,
+                effectiveLimit: 400,
+                remaining: 50,
+                percentUsed: 87.5,
+              ),
+            ],
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const BudgetsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Budgets & Category Limits'), findsOneWidget);
+    expect(find.text('Groceries'), findsOneWidget);
+    expect(find.text('88%'), findsOneWidget);
+
+    await tester.tap(find.text('Set Budget'));
+    await tester.pumpAndSettle();
+    expect(find.text('Set Budget Limit'), findsOneWidget);
+    expect(find.text('Rollover unused budget'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('AddTransactionSheet supports Transfer mode and local account pickers',
+      (tester) async {
+    final accountsService = AccountsDebtService(prefs);
+    await accountsService.upsertAccount(
+      ownerName: 'Me',
+      accountName: 'Checking',
+      type: FinancialAccountType.checking,
+      balance: 2000,
+    );
+    await accountsService.upsertAccount(
+      ownerName: 'Me',
+      accountName: 'Visa Card',
+      type: FinancialAccountType.creditCard,
+      balance: 600,
+      aprPercent: 20,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          accountsDebtServiceProvider.overrideWith((_) => accountsService),
+          exchangeRatesProvider.overrideWith(
+            (_) => Stream.value(CurrencyApiService.fallbackRates),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: AddTransactionSheet()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Transfer'), findsOneWidget);
+    await tester.tap(find.text('Transfer'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('From Local Account'), findsOneWidget);
+    expect(find.text('To Local Account / Debt Card'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('WalletTapService parses Apple Pay & Google Wallet URLs and deduplicates rapid triggers',
+      () {
+    final appleUri = Uri.parse(
+      'pennypilot://quick-add?amount=%2414.25&merchant=Chipotle&card=Apple%20Card%201234&source=apple_pay',
+    );
+    final payload = WalletTapService.parseUri(appleUri);
+    expect(payload, isNotNull);
+    expect(payload!.amount, closeTo(14.25, 0.001));
+    expect(payload.merchant, 'Chipotle');
+    expect(payload.cardHint, 'Apple Card 1234');
+    expect(payload.sourceDisplayLabel, 'Apple Pay Shortcut');
+
+    final service = WalletTapService(prefs);
+    expect(service.handleIncomingUrlString(appleUri.toString()), isTrue);
+    expect(service.hasPending, isTrue);
+    // Rapid duplicate within 3s is ignored
+    expect(service.handleIncomingUrlString(appleUri.toString()), isFalse);
+    final consumed = service.consumeNextPending();
+    expect(consumed?.merchant, 'Chipotle');
+    expect(service.hasPending, isFalse);
+
+    final googleUri = WalletTapService.buildQuickAddUri(
+      amount: 27.80,
+      merchant: "Trader Joe's",
+      card: 'Visa 5678',
+      source: 'google_wallet',
+    );
+    final gPayload = WalletTapService.parseUri(googleUri);
+    expect(gPayload?.amount, closeTo(27.80, 0.001));
+    expect(gPayload?.sourceDisplayLabel, 'Google Wallet Tap');
+  });
+
+  testWidgets('WalletTapSetupScreen & pre-filled AddTransactionSheet render Apple Pay / Google Wallet popup UI',
+      (tester) async {
+    final walletService = WalletTapService(prefs);
+    final accountsService = AccountsDebtService(prefs);
+    final card = await accountsService.upsertAccount(
+      ownerName: 'Me',
+      accountName: 'Apple Card',
+      type: FinancialAccountType.creditCard,
+      balance: 250,
+      aprPercent: 19.9,
+      notes: 'Last 4: 1234',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          walletTapServiceProvider.overrideWith((_) => walletService),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const WalletTapSetupScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Apple Pay & Google Wallet Popups'), findsOneWidget);
+    expect(find.text('Test Tap Popup'), findsOneWidget);
+    expect(find.text('Apple Pay (iOS Shortcuts Automation)'), findsOneWidget);
+    await tester.tap(find.text('Test Tap Popup'));
+    await tester.pump();
+    expect(walletService.hasPending, isTrue);
+    final pending = walletService.consumeNextPending()!;
+
+    // Verify AddTransactionSheet displays pre-filled Apple Pay popup fields & matched local card
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('prefilled_wallet_tap_sheet'),
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          accountsDebtServiceProvider.overrideWith((_) => accountsService),
+          exchangeRatesProvider.overrideWith(
+            (_) => Stream.value(CurrencyApiService.fallbackRates),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: AddTransactionSheet(
+              initialAmount: pending.amount,
+              initialMerchant: pending.merchant,
+              initialCategory: 'Food & Dining',
+              initialAccountId:
+                  accountsService.findBestMatch(query: '1234')?.id ?? card.id,
+              sourceBadge: pending.sourceDisplayLabel,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Confirm Purchase'), findsOneWidget);
+    expect(find.text('14.25'), findsOneWidget);
+    expect(find.text('Chipotle'), findsOneWidget);
+    expect(find.text('Apple Card (Credit Card)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

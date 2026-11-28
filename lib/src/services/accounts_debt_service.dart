@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum FinancialAccountType {
@@ -220,6 +221,96 @@ class IncomeOrGainEntry {
       kind: IncomeSourceKind.fromName(json['kind']?.toString()),
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
       frequency: IncomeFrequency.fromName(json['frequency']?.toString()),
+      notes: json['notes']?.toString(),
+      updatedAt: json['updatedAt'] != null
+          ? (DateTime.tryParse(json['updatedAt'].toString()) ?? DateTime.now())
+          : DateTime.now(),
+    );
+  }
+}
+
+class SavingsGoal {
+  final String id;
+  final String name;
+  final double targetAmount;
+  final double currentAmount;
+  final double monthlyContribution;
+  final DateTime? targetDate;
+  final String? notes;
+  final DateTime updatedAt;
+
+  const SavingsGoal({
+    required this.id,
+    required this.name,
+    required this.targetAmount,
+    required this.currentAmount,
+    this.monthlyContribution = 0.0,
+    this.targetDate,
+    this.notes,
+    required this.updatedAt,
+  });
+
+  double get remainingAmount => math.max(0.0, targetAmount - currentAmount);
+
+  double get progressPercent => targetAmount > 0
+      ? ((currentAmount / targetAmount) * 100.0).clamp(0.0, 100.0)
+      : 100.0;
+
+  bool get isCompleted => targetAmount > 0 && currentAmount >= targetAmount;
+
+  int? get estimatedMonthsRemaining {
+    if (isCompleted) return 0;
+    if (monthlyContribution <= 0) return null;
+    return (remainingAmount / monthlyContribution).ceil();
+  }
+
+  SavingsGoal copyWith({
+    String? name,
+    double? targetAmount,
+    double? currentAmount,
+    double? monthlyContribution,
+    DateTime? targetDate,
+    bool clearTargetDate = false,
+    String? notes,
+    DateTime? updatedAt,
+  }) {
+    return SavingsGoal(
+      id: id,
+      name: name ?? this.name,
+      targetAmount: targetAmount ?? this.targetAmount,
+      currentAmount: currentAmount ?? this.currentAmount,
+      monthlyContribution: monthlyContribution ?? this.monthlyContribution,
+      targetDate: clearTargetDate ? null : (targetDate ?? this.targetDate),
+      notes: notes ?? this.notes,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'targetAmount': targetAmount,
+        'currentAmount': currentAmount,
+        'monthlyContribution': monthlyContribution,
+        if (targetDate != null) 'targetDate': targetDate!.toIso8601String(),
+        if (notes != null) 'notes': notes,
+        'updatedAt': updatedAt.toIso8601String(),
+      };
+
+  factory SavingsGoal.fromJson(Map<String, dynamic> json) {
+    return SavingsGoal(
+      id: json['id']?.toString() ??
+          'goal_${DateTime.now().microsecondsSinceEpoch}',
+      name: json['name']?.toString().trim().isNotEmpty == true
+          ? json['name'].toString().trim()
+          : 'Savings Goal',
+      targetAmount: math.max(0.0, (json['targetAmount'] as num?)?.toDouble() ?? 0.0),
+      currentAmount: math.max(0.0, (json['currentAmount'] as num?)?.toDouble() ?? 0.0),
+      monthlyContribution: math.max(
+          0.0, (json['monthlyContribution'] as num?)?.toDouble() ?? 0.0),
+      targetDate: json['targetDate'] != null
+          ? DateTime.tryParse(json['targetDate'].toString())
+          : null,
       notes: json['notes']?.toString(),
       updatedAt: json['updatedAt'] != null
           ? (DateTime.tryParse(json['updatedAt'].toString()) ?? DateTime.now())
@@ -545,17 +636,20 @@ class AccountsDebtService extends ChangeNotifier {
   static const String _incomePrefsKey = 'financial_income_gains_v1';
   static const String _expensesPrefsKey = 'financial_monthly_expenses_v1';
   static const String _allocPrefsKey = 'financial_income_debt_alloc_v1';
+  static const String _goalsPrefsKey = 'financial_savings_goals_v1';
   static const int _maxSimulationMonths = 600;
 
   final SharedPreferences? _prefs;
   List<FinancialAccount> _cache = [];
   List<IncomeOrGainEntry> _incomeCache = [];
+  List<SavingsGoal> _goalsCache = [];
   double _monthlyLivingExpenses = 0.0;
   double? _customDebtAllocationPercent;
 
   AccountsDebtService([this._prefs]) {
     _cache = _loadFromPrefs();
     _incomeCache = _loadIncomeFromPrefs();
+    _goalsCache = _loadGoalsFromPrefs();
     _monthlyLivingExpenses =
         math.max(0.0, _prefs?.getDouble(_expensesPrefsKey) ?? 0.0);
     final savedAlloc = _prefs?.getDouble(_allocPrefsKey);
@@ -590,6 +684,20 @@ class AccountsDebtService extends ChangeNotifier {
     }
   }
 
+  List<SavingsGoal> _loadGoalsFromPrefs() {
+    final raw = _prefs?.getString(_goalsPrefsKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw) as List;
+      return decoded
+          .whereType<Map>()
+          .map((e) => SavingsGoal.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<void> _saveToPrefs() async {
     final encoded = jsonEncode(_cache.map((a) => a.toJson()).toList());
     await _prefs?.setString(_prefsKey, encoded);
@@ -599,6 +707,12 @@ class AccountsDebtService extends ChangeNotifier {
   Future<void> _saveIncomeToPrefs() async {
     final encoded = jsonEncode(_incomeCache.map((e) => e.toJson()).toList());
     await _prefs?.setString(_incomePrefsKey, encoded);
+    notifyListeners();
+  }
+
+  Future<void> _saveGoalsToPrefs() async {
+    final encoded = jsonEncode(_goalsCache.map((g) => g.toJson()).toList());
+    await _prefs?.setString(_goalsPrefsKey, encoded);
     notifyListeners();
   }
 
@@ -778,7 +892,7 @@ class AccountsDebtService extends ChangeNotifier {
         continue;
       }
       final hay =
-          '${a.ownerName} ${a.accountName} ${a.institution ?? ''} ${a.type.label}'
+          '${a.ownerName} ${a.accountName} ${a.institution ?? ''} ${a.type.label} ${a.notes ?? ''}'
               .toLowerCase();
       if (hay.contains(q) || q.contains(a.accountName.toLowerCase())) {
         return a;
@@ -875,13 +989,185 @@ class AccountsDebtService extends ChangeNotifier {
   Future<void> clearAll() async {
     _cache.clear();
     _incomeCache.clear();
+    _goalsCache.clear();
     _monthlyLivingExpenses = 0.0;
     _customDebtAllocationPercent = null;
     await _prefs?.remove(_prefsKey);
     await _prefs?.remove(_incomePrefsKey);
     await _prefs?.remove(_expensesPrefsKey);
     await _prefs?.remove(_allocPrefsKey);
+    await _prefs?.remove(_goalsPrefsKey);
     notifyListeners();
+  }
+
+  // --- Savings Goals / Sinking Funds ---
+
+  List<SavingsGoal> getSavingsGoals() {
+    final copy = List<SavingsGoal>.from(_goalsCache);
+    copy.sort((a, b) {
+      if (a.isCompleted != b.isCompleted) return a.isCompleted ? 1 : -1;
+      return b.progressPercent.compareTo(a.progressPercent);
+    });
+    return List.unmodifiable(copy);
+  }
+
+  SavingsGoal? findGoalById(String id) {
+    for (final g in _goalsCache) {
+      if (g.id == id) return g;
+    }
+    return null;
+  }
+
+  SavingsGoal? findBestGoalMatch(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return null;
+    for (final g in _goalsCache) {
+      if (g.name.toLowerCase() == q) return g;
+    }
+    for (final g in _goalsCache) {
+      if (g.name.toLowerCase().contains(q) || q.contains(g.name.toLowerCase())) {
+        return g;
+      }
+    }
+    return null;
+  }
+
+  Future<SavingsGoal> upsertSavingsGoal({
+    String? id,
+    required String name,
+    required double targetAmount,
+    double currentAmount = 0.0,
+    double monthlyContribution = 0.0,
+    DateTime? targetDate,
+    String? notes,
+  }) async {
+    final cleanName = name.trim().isEmpty ? 'Savings Goal' : name.trim();
+    final idx = id != null ? _goalsCache.indexWhere((g) => g.id == id) : -1;
+    final goal = SavingsGoal(
+      id: id ??
+          'goal_${DateTime.now().microsecondsSinceEpoch}_${_goalsCache.length}',
+      name: cleanName,
+      targetAmount: math.max(0.0, targetAmount),
+      currentAmount: math.max(0.0, currentAmount),
+      monthlyContribution: math.max(0.0, monthlyContribution),
+      targetDate: targetDate,
+      notes: notes?.trim().isEmpty == true ? null : notes?.trim(),
+      updatedAt: DateTime.now(),
+    );
+    if (idx >= 0) {
+      _goalsCache[idx] = goal;
+    } else {
+      _goalsCache.add(goal);
+    }
+    await _saveGoalsToPrefs();
+    return goal;
+  }
+
+  Future<SavingsGoal?> contributeToGoal(String id, double delta) async {
+    final idx = _goalsCache.indexWhere((g) => g.id == id);
+    if (idx < 0) return null;
+    final cur = _goalsCache[idx];
+    final updated = cur.copyWith(
+      currentAmount: math.max(0.0, cur.currentAmount + delta),
+      updatedAt: DateTime.now(),
+    );
+    _goalsCache[idx] = updated;
+    await _saveGoalsToPrefs();
+    return updated;
+  }
+
+  Future<bool> deleteSavingsGoal(String id) async {
+    final before = _goalsCache.length;
+    _goalsCache.removeWhere((g) => g.id == id);
+    if (_goalsCache.length != before) {
+      await _saveGoalsToPrefs();
+      return true;
+    }
+    return false;
+  }
+
+  List<Map<String, dynamic>> exportSavingsGoalsJsonList() =>
+      _goalsCache.map((g) => g.toJson()).toList();
+
+  Future<int> importSavingsGoalsFromJsonList(
+    List<dynamic> rawItems, {
+    bool replaceExisting = false,
+  }) async {
+    if (replaceExisting) {
+      _goalsCache.clear();
+    }
+    var count = 0;
+    for (final raw in rawItems) {
+      if (raw is! Map) continue;
+      final goal = SavingsGoal.fromJson(Map<String, dynamic>.from(raw));
+      final idx = _goalsCache.indexWhere((g) =>
+          g.id == goal.id || g.name.toLowerCase() == goal.name.toLowerCase());
+      if (idx >= 0) {
+        _goalsCache[idx] = goal;
+      } else {
+        _goalsCache.add(goal);
+      }
+      count++;
+    }
+    await _saveGoalsToPrefs();
+    return count;
+  }
+
+  /// Updates linked local account balance(s) when a manual transaction or
+  /// internal transfer/card payment is recorded or reversed (`direction = -1`).
+  Future<void> applyTransactionToAccounts({
+    required TransactionKind kind,
+    required double amount,
+    String? accountId,
+    String? toAccountId,
+    double direction = 1.0,
+  }) async {
+    if (amount <= 0) return;
+    final signed = amount * direction;
+    var changed = false;
+
+    void adjustIndex(int idx, double delta) {
+      final acct = _cache[idx];
+      _cache[idx] = acct.copyWith(
+        balance: math.max(0.0, acct.balance + delta),
+        updatedAt: DateTime.now(),
+      );
+      changed = true;
+    }
+
+    if (accountId != null) {
+      final srcIdx = _cache.indexWhere((a) => a.id == accountId);
+      if (srcIdx >= 0) {
+        final src = _cache[srcIdx];
+        switch (kind) {
+          case TransactionKind.expense:
+            // Spending increases debt card balances or deducts from cash/checking.
+            adjustIndex(srcIdx, src.isDebt ? signed : -signed);
+            break;
+          case TransactionKind.income:
+            // Income increases cash/checking balances or credits down debt.
+            adjustIndex(srcIdx, src.isDebt ? -signed : signed);
+            break;
+          case TransactionKind.transfer:
+            // Transferring OUT of source decreases cash or advances debt balance.
+            adjustIndex(srcIdx, src.isDebt ? signed : -signed);
+            break;
+        }
+      }
+    }
+
+    if (kind == TransactionKind.transfer && toAccountId != null) {
+      final dstIdx = _cache.indexWhere((a) => a.id == toAccountId);
+      if (dstIdx >= 0) {
+        final dst = _cache[dstIdx];
+        // Transferring INTO checking adds cash; transferring INTO debt pays down balance.
+        adjustIndex(dstIdx, dst.isDebt ? -signed : signed);
+      }
+    }
+
+    if (changed) {
+      await _saveToPrefs();
+    }
   }
 
   List<Map<String, dynamic>> exportJsonList() =>

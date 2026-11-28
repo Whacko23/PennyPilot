@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:pennypilot/src/presentation/providers/budget_provider.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
@@ -11,6 +12,7 @@ class SafeToSpend extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final safeToSpendAsync = ref.watch(safeToSpendProvider);
+    final statusesAsync = ref.watch(budgetStatusesProvider);
     final appCurrency = ref.watch(appStateProvider).currencyCode;
     final currencySymbol = CurrencyInfo.getSymbol(appCurrency);
 
@@ -21,16 +23,72 @@ class SafeToSpend extends ConsumerWidget {
 
     return safeToSpendAsync.when(
       data: (SafeToSpendResult result) {
-        if (!result.isBudgetSet) {
-          return const SizedBox.shrink();
-        }
         final theme = Theme.of(context);
         final colorScheme = theme.colorScheme;
+        final catCount = (statusesAsync.valueOrNull ?? const [])
+            .where((s) => !s.isOverall)
+            .length;
+        if (!result.isBudgetSet) {
+          return Card(
+            elevation: 0,
+            color: colorScheme.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: BorderSide(
+                color: colorScheme.outlineVariant.withAlpha(64),
+              ),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(24),
+              onTap: () => context.push('/budgets'),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: colorScheme.tertiaryContainer,
+                      child: Icon(
+                        Icons.pie_chart_outline,
+                        color: colorScheme.tertiary,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Budgets & Safe-to-Spend',
+                            style: theme.textTheme.titleSmall
+                                ?.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            catCount > 0
+                                ? '$catCount category budget(s) active • Tap to set overall Safe-to-Spend limit'
+                                : 'Set monthly overall & category spending limits to see your daily safe allowance.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
         final progress = result.monthlyBudget > 0
             ? (result.remainingMonthly / result.monthlyBudget).clamp(0.0, 1.0)
             : 0.0;
 
-        return Container(
+        return InkWell(
+          borderRadius: BorderRadius.circular(32),
+          onTap: () => context.push('/budgets'),
+          child: Container(
           decoration: BoxDecoration(
             color: colorScheme.surface,
             borderRadius: BorderRadius.circular(32),
@@ -177,6 +235,7 @@ class SafeToSpend extends ConsumerWidget {
               ],
             ),
           ),
+        ),
         );
       },
       loading: () => const SizedBox.shrink(),

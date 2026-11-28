@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
-import 'package:pennypilot/src/presentation/providers/database_provider.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
 
@@ -11,7 +10,24 @@ import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
 import 'package:pennypilot/src/services/currency_api_service.dart';
 
 class AddTransactionSheet extends ConsumerStatefulWidget {
-  const AddTransactionSheet({super.key});
+  final double? initialAmount;
+  final String? initialMerchant;
+  final String? initialCurrency;
+  final TransactionKind? initialKind;
+  final String? initialCategory;
+  final String? initialAccountId;
+  final String? sourceBadge;
+
+  const AddTransactionSheet({
+    super.key,
+    this.initialAmount,
+    this.initialMerchant,
+    this.initialCurrency,
+    this.initialKind,
+    this.initialCategory,
+    this.initialAccountId,
+    this.sourceBadge,
+  });
 
   @override
   ConsumerState<AddTransactionSheet> createState() =>
@@ -25,6 +41,9 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   final _amountController = TextEditingController();
   final _merchantController = TextEditingController();
   String? _category;
+  String? _accountId;
+  String? _toAccountId;
+  bool _applyAccountBalance = true;
   bool _isRecurring = false;
   bool _isLoading = false;
 
@@ -48,6 +67,14 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     'Gifts',
     'Other',
   ];
+
+  final List<String> _transferCategories = [
+    'Credit Card Payment',
+    'Loan Payment',
+    'Account Transfer',
+    'Savings Transfer',
+    'Other',
+  ];
   String? _selectedCurrency;
   double? _convertedAmount;
 
@@ -55,6 +82,17 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   void initState() {
     super.initState();
     _selectedDate = DateTime.now();
+    _kind = widget.initialKind ?? TransactionKind.expense;
+    if (widget.initialAmount != null && widget.initialAmount! > 0) {
+      _amountController.text = widget.initialAmount!.toStringAsFixed(2);
+    }
+    if (widget.initialMerchant != null &&
+        widget.initialMerchant!.trim().isNotEmpty) {
+      _merchantController.text = widget.initialMerchant!.trim();
+    }
+    _selectedCurrency = widget.initialCurrency;
+    _category = widget.initialCategory;
+    _accountId = widget.initialAccountId;
   }
 
   @override
@@ -75,6 +113,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
 
     try {
       final isar = ref.read(isarProvider);
+      final accountsService = ref.read(accountsDebtServiceProvider);
 
       final preferredCurrency = ref.read(appStateProvider).currencyCode;
       final finalAmount =
@@ -82,14 +121,42 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
               ? _convertedAmount!
               : enteredAmount;
 
+      final chosenCategory = _category ??
+          (_kind == TransactionKind.transfer ? 'Account Transfer' : 'Other');
+      final cats = ref.read(categoriesProvider).valueOrNull ?? const [];
+      int? matchedCatId;
+      for (final c in cats) {
+        if (c.name.trim().toLowerCase() == chosenCategory.trim().toLowerCase()) {
+          matchedCatId = c.id;
+          break;
+        }
+      }
+
+      var merchantLabel = _merchantController.text.trim();
+      if (merchantLabel.isEmpty && _kind == TransactionKind.transfer) {
+        final fromAcct =
+            _accountId != null ? accountsService.findById(_accountId!) : null;
+        final toAcct = _toAccountId != null
+            ? accountsService.findById(_toAccountId!)
+            : null;
+        if (fromAcct != null && toAcct != null) {
+          merchantLabel = '${fromAcct.accountName} -> ${toAcct.accountName}';
+        } else {
+          merchantLabel = chosenCategory;
+        }
+      }
+
       final transaction = TransactionModel()
         ..kind = _kind
         ..origin = TransactionOrigin.manual
-        ..merchantName = _merchantController.text.trim()
-        ..rawMerchantName = _merchantController.text.trim()
+        ..merchantName = merchantLabel
+        ..rawMerchantName = merchantLabel
         ..amount = finalAmount
         ..date = _selectedDate
-        ..category = _category ?? 'Other'
+        ..category = chosenCategory
+        ..categoryId = matchedCatId
+        ..accountId = _accountId
+        ..toAccountId = _kind == TransactionKind.transfer ? _toAccountId : null
         ..isRecurring = _isRecurring
         ..hasLineItems = false
         ..userVerified = true
@@ -99,13 +166,20 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
         ..createdAt = DateTime.now()
         ..updatedAt = DateTime.now();
 
-      // Store original currency details if different?
-      // TransactionModel currently doesn't have originalCurrency/Amount fields exposed widely,
-      // but keeping it simple as requested: "converting it into the default selected currency"
-
       await isar.writeTxn(() async {
         await isar.transactionModels.put(transaction);
       });
+
+      if (_applyAccountBalance &&
+          (_accountId != null ||
+              (_kind == TransactionKind.transfer && _toAccountId != null))) {
+        await accountsService.applyTransactionToAccounts(
+          kind: _kind,
+          amount: finalAmount,
+          accountId: _accountId,
+          toAccountId: _toAccountId,
+        );
+      }
 
       if (!mounted) return;
       Navigator.pop(context);
@@ -163,7 +237,17 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isIncome = _kind == TransactionKind.income;
-    final categories = isIncome ? _incomeCategories : _expenseCategories;
+    final isTransfer = _kind == TransactionKind.transfer;
+    final categories = isIncome
+        ? _incomeCategories
+        : isTransfer
+            ? _transferCategories
+            : _expenseCategories;
+    final dropdownCategories = List<String>.from(categories);
+    if (_category != null && !dropdownCategories.contains(_category)) {
+      dropdownCategories.add(_category!);
+    }
+    final localAccounts = ref.watch(accountsDebtServiceProvider).getAccounts();
     final l10n = AppLocalizations.of(context)!;
     final defaultCurrency = ref.watch(appStateProvider).currencyCode;
 
@@ -218,10 +302,24 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        l10n.newEntry,
+                        widget.sourceBadge != null
+                            ? 'Confirm Purchase'
+                            : l10n.newEntry,
                         style: theme.textTheme.headlineSmall,
                         textAlign: TextAlign.center,
                       ),
+                      if (widget.sourceBadge != null) ...[
+                        const SizedBox(height: 8),
+                        Center(
+                          child: Chip(
+                            avatar: const Icon(Icons.contactless_outlined,
+                                size: 16),
+                            label: Text(widget.sourceBadge!),
+                            backgroundColor:
+                                theme.colorScheme.primaryContainer,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 24),
 
                       // Type Selection
@@ -237,13 +335,20 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                             label: Text(l10n.incomeLabel),
                             icon: const Icon(Icons.arrow_downward, size: 16),
                           ),
+                          const ButtonSegment(
+                            value: TransactionKind.transfer,
+                            label: Text('Transfer'),
+                            icon: Icon(Icons.swap_horiz, size: 16),
+                          ),
                         ],
                         selected: {_kind},
                         onSelectionChanged:
                             (Set<TransactionKind> newSelection) {
                           setState(() {
                             _kind = newSelection.first;
-                            _category = null;
+                            _category = _kind == TransactionKind.transfer
+                                ? 'Account Transfer'
+                                : null;
                           });
                         },
                         style: ButtonStyle(
@@ -347,9 +452,18 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                       TextFormField(
                         controller: _merchantController,
                         decoration: InputDecoration(
-                          labelText:
-                              isIncome ? l10n.source : l10n.merchantLabel,
-                          prefixIcon: Icon(isIncome ? Icons.work : Icons.store),
+                          labelText: isTransfer
+                              ? 'Description (e.g., Pay Visa Card)'
+                              : isIncome
+                                  ? l10n.source
+                                  : l10n.merchantLabel,
+                          prefixIcon: Icon(
+                            isTransfer
+                                ? Icons.swap_horiz
+                                : isIncome
+                                    ? Icons.work
+                                    : Icons.store,
+                          ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
@@ -359,6 +473,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                         ),
                         textCapitalization: TextCapitalization.sentences,
                         validator: (value) {
+                          if (isTransfer) return null;
                           if (value == null || value.isEmpty) {
                             return isIncome
                                 ? l10n.pleaseEnterSource
@@ -367,6 +482,95 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                           return null;
                         },
                       ),
+
+                      if (localAccounts.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        DropdownButtonFormField<String?>(
+                          initialValue: localAccounts.any((a) => a.id == _accountId)
+                              ? _accountId
+                              : null,
+                          decoration: InputDecoration(
+                            labelText: isTransfer
+                                ? 'From Local Account'
+                                : 'Local Account (Optional)',
+                            prefixIcon:
+                                const Icon(Icons.account_balance_wallet_outlined),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            filled: true,
+                            fillColor: theme.colorScheme.surfaceContainerHighest
+                                .withAlpha(77),
+                          ),
+                          items: [
+                            const DropdownMenuItem<String?>(
+                              value: null,
+                              child: Text('None / Unassigned'),
+                            ),
+                            ...localAccounts.map(
+                              (a) => DropdownMenuItem<String?>(
+                                value: a.id,
+                                child: Text('${a.displayLabel} (${a.type.label})'),
+                              ),
+                            ),
+                          ],
+                          onChanged: (val) => setState(() => _accountId = val),
+                        ),
+                        if (isTransfer) ...[
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String?>(
+                            initialValue:
+                                localAccounts.any((a) => a.id == _toAccountId)
+                                    ? _toAccountId
+                                    : null,
+                            decoration: InputDecoration(
+                              labelText: 'To Local Account / Debt Card',
+                              prefixIcon: const Icon(Icons.credit_card_outlined),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              filled: true,
+                              fillColor: theme
+                                  .colorScheme.surfaceContainerHighest
+                                  .withAlpha(77),
+                            ),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('None / Unassigned'),
+                              ),
+                              ...localAccounts.map(
+                                (a) => DropdownMenuItem<String?>(
+                                  value: a.id,
+                                  child: Text(
+                                      '${a.displayLabel} (${a.type.label})'),
+                                ),
+                              ),
+                            ],
+                            validator: (val) {
+                              if (val != null &&
+                                  _accountId != null &&
+                                  val == _accountId) {
+                                return 'Destination must differ from source';
+                              }
+                              return null;
+                            },
+                            onChanged: (val) =>
+                                setState(() => _toAccountId = val),
+                          ),
+                        ],
+                        if (_accountId != null ||
+                            (isTransfer && _toAccountId != null))
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Update local account balance'),
+                            subtitle: const Text(
+                                'Adjust tracked account/debt balance offline'),
+                            value: _applyAccountBalance,
+                            onChanged: (v) =>
+                                setState(() => _applyAccountBalance = v),
+                          ),
+                      ],
 
                       const SizedBox(height: 16),
 
@@ -383,15 +587,16 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                           fillColor: theme.colorScheme.surfaceContainerHighest
                               .withAlpha(77),
                         ),
-                        items: categories
+                        items: dropdownCategories
                             .map((c) => DropdownMenuItem(
                                   value: c,
                                   child: Text(c),
                                 ))
                             .toList(),
                         onChanged: (value) => setState(() => _category = value),
-                        validator: (value) =>
-                            value == null ? l10n.pleaseSelectCategory : null,
+                        validator: (value) => (isTransfer || value != null)
+                            ? null
+                            : l10n.pleaseSelectCategory,
                       ),
 
                       const SizedBox(height: 16),

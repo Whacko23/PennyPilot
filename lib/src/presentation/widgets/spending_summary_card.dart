@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
+import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 
@@ -13,6 +14,7 @@ class SpendingSummaryCard extends ConsumerWidget {
     final transactionsAsync = ref.watch(recentTransactionsProvider);
     final appState = ref.watch(appStateProvider);
     final currencyCode = appState.currencyCode;
+    final currencyService = ref.watch(currencyApiServiceProvider);
 
     final currencyFormat = NumberFormat.currency(
       symbol: CurrencyInfo.getSymbol(currencyCode),
@@ -23,7 +25,16 @@ class SpendingSummaryCard extends ConsumerWidget {
       data: (transactions) {
         final totalSpent = transactions
             .where((t) => t.kind == TransactionKind.expense)
-            .fold<double>(0, (sum, t) => sum + t.amount);
+            .fold<double>(
+              0,
+              (sum, t) =>
+                  sum +
+                  currencyService.convertToTarget(
+                    t.amount,
+                    fromCurrency: t.currency,
+                    toCurrency: currencyCode,
+                  ),
+            );
         final monthName = DateFormat.MMMM().format(DateTime.now());
         final theme = Theme.of(context);
 

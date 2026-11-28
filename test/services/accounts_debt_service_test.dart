@@ -486,5 +486,92 @@ Minimum Payment Due: \$65.00
       expect(accountsService.getIncomeAndGains().length, 4);
       expect(accountsService.monthlyLivingExpenses, closeTo(3500.0, 0.01));
     });
+
+    test(
+        'savings goals, local account transfers/payments, and passphrase-encrypted backups work end-to-end offline',
+        () async {
+      // 1. Add checking account & credit card debt
+      final checking = await accountsService.upsertAccount(
+        ownerName: 'Me',
+        accountName: 'Main Checking',
+        type: FinancialAccountType.checking,
+        balance: 3000.0,
+      );
+      final card = await accountsService.upsertAccount(
+        ownerName: 'Me',
+        accountName: 'Sapphire Visa',
+        type: FinancialAccountType.creditCard,
+        balance: 1200.0,
+        aprPercent: 21.0,
+      );
+
+      // 2. Create savings goal and contribute via Assistant
+      final g1 = await assistantService
+          .handleRequest('Add savings goal Emergency Fund \$5000');
+      expect(g1.text, contains('Emergency Fund'));
+      final g2 = await assistantService
+          .handleRequest('Save \$750 toward Emergency Fund');
+      expect(g2.text, contains('750.00'));
+      expect(accountsService.getSavingsGoals().first.currentAmount,
+          closeTo(750.0, 0.01));
+
+      // 3. Transfer / pay credit card offline via Assistant and verify local balances update
+      final tReply = await assistantService.handleRequest(
+          'Transfer \$400 from Main Checking to Sapphire Visa');
+      expect(tReply.text, contains('Main Checking'));
+      expect(tReply.text, contains('Sapphire Visa'));
+      expect(accountsService.findById(checking.id)!.balance,
+          closeTo(2600.0, 0.01));
+      expect(
+          accountsService.findById(card.id)!.balance, closeTo(800.0, 0.01));
+
+      // Transfer transaction is excluded from expense volume queries
+      final txCount = await isar.transactionModels
+          .filter()
+          .kindEqualTo(TransactionKind.transfer)
+          .count();
+      expect(txCount, 1);
+
+      // 4. Encrypted backup round-trip fails with wrong passphrase and succeeds with right passphrase
+      final backup = BackupService(
+        null,
+        isar,
+        barcodeService,
+        reconciliationService,
+        prefs,
+        accountsService,
+      );
+      final encOut = File('${tempDir.path}/encrypted_v4.json');
+      final exported = await backup.exportEncryptedBackupJson(
+        passphrase: 'correct-horse-battery',
+        share: false,
+        outputDir: tempDir,
+      );
+      await exported.copy(encOut.path);
+      expect(
+          BackupService.isEncryptedBackupContent(await encOut.readAsString()),
+          isTrue);
+
+      await backup.nuclearWipe();
+      expect(accountsService.getSavingsGoals(), isEmpty);
+
+      await expectLater(
+        backup.restoreFullBackupJson(
+          encOut,
+          passphrase: 'wrong-password',
+        ),
+        throwsException,
+      );
+
+      final restored = await backup.restoreFullBackupJson(
+        encOut,
+        passphrase: 'correct-horse-battery',
+      );
+      expect(restored.accountsRestored, 2);
+      expect(restored.transactionsRestored, 1);
+      expect(accountsService.getSavingsGoals().length, 1);
+      expect(accountsService.getSavingsGoals().first.currentAmount,
+          closeTo(750.0, 0.01));
+    });
   });
 }

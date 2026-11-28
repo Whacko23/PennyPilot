@@ -6,7 +6,7 @@ part of 'backup_provider.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$backupServiceHash() => r'252e54ed46ce327f7c81ec3e61281a990aaee96d';
+String _$backupServiceHash() => r'0733b79e4101f4de4c2defcfbdbc862e0fb772ec';
 
 /// See also [backupService].
 @ProviderFor(backupService)

@@ -14,6 +14,7 @@ import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
+import 'package:pennypilot/src/presentation/providers/budget_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/providers/transaction_provider.dart';
 import 'package:pennypilot/src/services/barcode_product_service.dart';
@@ -165,11 +166,36 @@ class TransactionDetailsScreen extends ConsumerWidget {
                   DetailsRow(
                     icon: transaction.kind == TransactionKind.income
                         ? Icons.arrow_downward
-                        : Icons.arrow_upward,
+                        : transaction.kind == TransactionKind.transfer
+                            ? Icons.swap_horiz
+                            : Icons.arrow_upward,
                     label: 'Type',
                     value: transaction.kind.name[0].toUpperCase() +
                         transaction.kind.name.substring(1),
                   ),
+                  if (transaction.accountId != null)
+                    DetailsRow(
+                      icon: Icons.account_balance_wallet_outlined,
+                      label: transaction.kind == TransactionKind.transfer
+                          ? 'From Account'
+                          : 'Account',
+                      value: ref
+                              .watch(accountsDebtServiceProvider)
+                              .findById(transaction.accountId!)
+                              ?.displayLabel ??
+                          transaction.accountId!,
+                    ),
+                  if (transaction.kind == TransactionKind.transfer &&
+                      transaction.toAccountId != null)
+                    DetailsRow(
+                      icon: Icons.credit_card_outlined,
+                      label: 'To Account',
+                      value: ref
+                              .watch(accountsDebtServiceProvider)
+                              .findById(transaction.toAccountId!)
+                              ?.displayLabel ??
+                          transaction.toAccountId!,
+                    ),
                   if (transaction.isRecurring)
                     DetailsRow(
                       icon: Icons.repeat,
@@ -498,6 +524,11 @@ class TransactionDetailsScreen extends ConsumerWidget {
               label: const Text('Split Bill'),
             ),
           ),
+          if (transaction.id > 0)
+            _TransactionSplitsCard(
+              transactionId: transaction.id,
+              currency: transaction.currency,
+            ),
           const SizedBox(height: 32),
         ],
       ),
@@ -1030,6 +1061,76 @@ class _TransactionNoteDialogState extends State<_TransactionNoteDialog> {
           child: const Text('Save'),
         ),
       ],
+    );
+  }
+}
+
+class _TransactionSplitsCard extends ConsumerWidget {
+  final int transactionId;
+  final String currency;
+
+  const _TransactionSplitsCard({
+    required this.transactionId,
+    required this.currency,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final splitsAsync = ref.watch(allSplitsProvider);
+    return splitsAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
+      data: (allSplits) {
+        final mine = allSplits
+            .where((s) => s.split.transactionId == transactionId)
+            .toList();
+        if (mine.isEmpty) return const SizedBox.shrink();
+
+        return Card(
+          margin: const EdgeInsets.only(top: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Bill Splits (${mine.length})',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                ...mine.map(
+                  (entry) => CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: entry.split.isReimbursed,
+                    title: Text(entry.split.participant),
+                    subtitle: Text(
+                      entry.split.isReimbursed
+                          ? 'Reimbursed'
+                          : 'Awaiting reimbursement',
+                    ),
+                    secondary: AmountDisplay(
+                      amount: entry.split.amount,
+                      currency: currency,
+                    ),
+                    onChanged: (checked) async {
+                      await ref
+                          .read(budgetServiceProvider)
+                          .markSplitReimbursed(
+                            entry.split.id,
+                            checked ?? false,
+                          );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

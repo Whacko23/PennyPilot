@@ -17,136 +17,146 @@ const TransactionModelSchema = CollectionSchema(
   name: r'TransactionModel',
   id: -8282894918172491246,
   properties: {
-    r'amount': PropertySchema(
+    r'accountId': PropertySchema(
       id: 0,
+      name: r'accountId',
+      type: IsarType.string,
+    ),
+    r'amount': PropertySchema(
+      id: 1,
       name: r'amount',
       type: IsarType.double,
     ),
     r'category': PropertySchema(
-      id: 1,
+      id: 2,
       name: r'category',
       type: IsarType.string,
     ),
     r'categoryId': PropertySchema(
-      id: 2,
+      id: 3,
       name: r'categoryId',
       type: IsarType.long,
     ),
     r'createdAt': PropertySchema(
-      id: 3,
+      id: 4,
       name: r'createdAt',
       type: IsarType.dateTime,
     ),
     r'currency': PropertySchema(
-      id: 4,
+      id: 5,
       name: r'currency',
       type: IsarType.string,
     ),
     r'date': PropertySchema(
-      id: 5,
+      id: 6,
       name: r'date',
       type: IsarType.dateTime,
     ),
     r'discountAmount': PropertySchema(
-      id: 6,
+      id: 7,
       name: r'discountAmount',
       type: IsarType.double,
     ),
     r'extractionConfidence': PropertySchema(
-      id: 7,
+      id: 8,
       name: r'extractionConfidence',
       type: IsarType.byte,
       enumMap: _TransactionModelextractionConfidenceEnumValueMap,
     ),
     r'hasLineItems': PropertySchema(
-      id: 8,
+      id: 9,
       name: r'hasLineItems',
       type: IsarType.bool,
     ),
     r'hasSplits': PropertySchema(
-      id: 9,
+      id: 10,
       name: r'hasSplits',
       type: IsarType.bool,
     ),
     r'isManuallyEdited': PropertySchema(
-      id: 10,
+      id: 11,
       name: r'isManuallyEdited',
       type: IsarType.bool,
     ),
     r'isRecurring': PropertySchema(
-      id: 11,
+      id: 12,
       name: r'isRecurring',
       type: IsarType.bool,
     ),
     r'isSubscription': PropertySchema(
-      id: 12,
+      id: 13,
       name: r'isSubscription',
       type: IsarType.bool,
     ),
     r'kind': PropertySchema(
-      id: 13,
+      id: 14,
       name: r'kind',
       type: IsarType.byte,
       enumMap: _TransactionModelkindEnumValueMap,
     ),
     r'manualEditTimestamp': PropertySchema(
-      id: 14,
+      id: 15,
       name: r'manualEditTimestamp',
       type: IsarType.dateTime,
     ),
     r'merchantName': PropertySchema(
-      id: 15,
+      id: 16,
       name: r'merchantName',
       type: IsarType.string,
     ),
     r'notes': PropertySchema(
-      id: 16,
+      id: 17,
       name: r'notes',
       type: IsarType.string,
     ),
     r'origin': PropertySchema(
-      id: 17,
+      id: 18,
       name: r'origin',
       type: IsarType.byte,
       enumMap: _TransactionModeloriginEnumValueMap,
     ),
     r'originalEmailId': PropertySchema(
-      id: 18,
+      id: 19,
       name: r'originalEmailId',
       type: IsarType.string,
     ),
     r'rawMerchantName': PropertySchema(
-      id: 19,
+      id: 20,
       name: r'rawMerchantName',
       type: IsarType.string,
     ),
     r'subscriptionId': PropertySchema(
-      id: 20,
+      id: 21,
       name: r'subscriptionId',
       type: IsarType.long,
     ),
     r'subtotalAmount': PropertySchema(
-      id: 21,
+      id: 22,
       name: r'subtotalAmount',
       type: IsarType.double,
     ),
     r'taxAmount': PropertySchema(
-      id: 22,
+      id: 23,
       name: r'taxAmount',
       type: IsarType.double,
     ),
     r'tipAmount': PropertySchema(
-      id: 23,
+      id: 24,
       name: r'tipAmount',
       type: IsarType.double,
     ),
+    r'toAccountId': PropertySchema(
+      id: 25,
+      name: r'toAccountId',
+      type: IsarType.string,
+    ),
     r'updatedAt': PropertySchema(
-      id: 24,
+      id: 26,
       name: r'updatedAt',
       type: IsarType.dateTime,
     ),
     r'userVerified': PropertySchema(
-      id: 25,
+      id: 27,
       name: r'userVerified',
       type: IsarType.bool,
     )
@@ -212,6 +222,12 @@ int _transactionModelEstimateSize(
 ) {
   var bytesCount = offsets.last;
   {
+    final value = object.accountId;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
+  {
     final value = object.category;
     if (value != null) {
       bytesCount += 3 + value.length * 3;
@@ -237,6 +253,12 @@ int _transactionModelEstimateSize(
       bytesCount += 3 + value.length * 3;
     }
   }
+  {
+    final value = object.toAccountId;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
   return bytesCount;
 }
 
@@ -246,32 +268,34 @@ void _transactionModelSerialize(
   List<int> offsets,
   Map<Type, List<int>> allOffsets,
 ) {
-  writer.writeDouble(offsets[0], object.amount);
-  writer.writeString(offsets[1], object.category);
-  writer.writeLong(offsets[2], object.categoryId);
-  writer.writeDateTime(offsets[3], object.createdAt);
-  writer.writeString(offsets[4], object.currency);
-  writer.writeDateTime(offsets[5], object.date);
-  writer.writeDouble(offsets[6], object.discountAmount);
-  writer.writeByte(offsets[7], object.extractionConfidence.index);
-  writer.writeBool(offsets[8], object.hasLineItems);
-  writer.writeBool(offsets[9], object.hasSplits);
-  writer.writeBool(offsets[10], object.isManuallyEdited);
-  writer.writeBool(offsets[11], object.isRecurring);
-  writer.writeBool(offsets[12], object.isSubscription);
-  writer.writeByte(offsets[13], object.kind.index);
-  writer.writeDateTime(offsets[14], object.manualEditTimestamp);
-  writer.writeString(offsets[15], object.merchantName);
-  writer.writeString(offsets[16], object.notes);
-  writer.writeByte(offsets[17], object.origin.index);
-  writer.writeString(offsets[18], object.originalEmailId);
-  writer.writeString(offsets[19], object.rawMerchantName);
-  writer.writeLong(offsets[20], object.subscriptionId);
-  writer.writeDouble(offsets[21], object.subtotalAmount);
-  writer.writeDouble(offsets[22], object.taxAmount);
-  writer.writeDouble(offsets[23], object.tipAmount);
-  writer.writeDateTime(offsets[24], object.updatedAt);
-  writer.writeBool(offsets[25], object.userVerified);
+  writer.writeString(offsets[0], object.accountId);
+  writer.writeDouble(offsets[1], object.amount);
+  writer.writeString(offsets[2], object.category);
+  writer.writeLong(offsets[3], object.categoryId);
+  writer.writeDateTime(offsets[4], object.createdAt);
+  writer.writeString(offsets[5], object.currency);
+  writer.writeDateTime(offsets[6], object.date);
+  writer.writeDouble(offsets[7], object.discountAmount);
+  writer.writeByte(offsets[8], object.extractionConfidence.index);
+  writer.writeBool(offsets[9], object.hasLineItems);
+  writer.writeBool(offsets[10], object.hasSplits);
+  writer.writeBool(offsets[11], object.isManuallyEdited);
+  writer.writeBool(offsets[12], object.isRecurring);
+  writer.writeBool(offsets[13], object.isSubscription);
+  writer.writeByte(offsets[14], object.kind.index);
+  writer.writeDateTime(offsets[15], object.manualEditTimestamp);
+  writer.writeString(offsets[16], object.merchantName);
+  writer.writeString(offsets[17], object.notes);
+  writer.writeByte(offsets[18], object.origin.index);
+  writer.writeString(offsets[19], object.originalEmailId);
+  writer.writeString(offsets[20], object.rawMerchantName);
+  writer.writeLong(offsets[21], object.subscriptionId);
+  writer.writeDouble(offsets[22], object.subtotalAmount);
+  writer.writeDouble(offsets[23], object.taxAmount);
+  writer.writeDouble(offsets[24], object.tipAmount);
+  writer.writeString(offsets[25], object.toAccountId);
+  writer.writeDateTime(offsets[26], object.updatedAt);
+  writer.writeBool(offsets[27], object.userVerified);
 }
 
 TransactionModel _transactionModelDeserialize(
@@ -281,40 +305,42 @@ TransactionModel _transactionModelDeserialize(
   Map<Type, List<int>> allOffsets,
 ) {
   final object = TransactionModel();
-  object.amount = reader.readDouble(offsets[0]);
-  object.category = reader.readStringOrNull(offsets[1]);
-  object.categoryId = reader.readLongOrNull(offsets[2]);
-  object.createdAt = reader.readDateTime(offsets[3]);
-  object.currency = reader.readString(offsets[4]);
-  object.date = reader.readDateTime(offsets[5]);
-  object.discountAmount = reader.readDoubleOrNull(offsets[6]);
+  object.accountId = reader.readStringOrNull(offsets[0]);
+  object.amount = reader.readDouble(offsets[1]);
+  object.category = reader.readStringOrNull(offsets[2]);
+  object.categoryId = reader.readLongOrNull(offsets[3]);
+  object.createdAt = reader.readDateTime(offsets[4]);
+  object.currency = reader.readString(offsets[5]);
+  object.date = reader.readDateTime(offsets[6]);
+  object.discountAmount = reader.readDoubleOrNull(offsets[7]);
   object.extractionConfidence =
       _TransactionModelextractionConfidenceValueEnumMap[
-              reader.readByteOrNull(offsets[7])] ??
+              reader.readByteOrNull(offsets[8])] ??
           ConfidenceLevel.high;
-  object.hasLineItems = reader.readBool(offsets[8]);
-  object.hasSplits = reader.readBool(offsets[9]);
+  object.hasLineItems = reader.readBool(offsets[9]);
+  object.hasSplits = reader.readBool(offsets[10]);
   object.id = id;
-  object.isManuallyEdited = reader.readBool(offsets[10]);
-  object.isRecurring = reader.readBool(offsets[11]);
-  object.isSubscription = reader.readBool(offsets[12]);
+  object.isManuallyEdited = reader.readBool(offsets[11]);
+  object.isRecurring = reader.readBool(offsets[12]);
+  object.isSubscription = reader.readBool(offsets[13]);
   object.kind =
-      _TransactionModelkindValueEnumMap[reader.readByteOrNull(offsets[13])] ??
+      _TransactionModelkindValueEnumMap[reader.readByteOrNull(offsets[14])] ??
           TransactionKind.income;
-  object.manualEditTimestamp = reader.readDateTimeOrNull(offsets[14]);
-  object.merchantName = reader.readString(offsets[15]);
-  object.notes = reader.readStringOrNull(offsets[16]);
+  object.manualEditTimestamp = reader.readDateTimeOrNull(offsets[15]);
+  object.merchantName = reader.readString(offsets[16]);
+  object.notes = reader.readStringOrNull(offsets[17]);
   object.origin =
-      _TransactionModeloriginValueEnumMap[reader.readByteOrNull(offsets[17])] ??
+      _TransactionModeloriginValueEnumMap[reader.readByteOrNull(offsets[18])] ??
           TransactionOrigin.emailDetected;
-  object.originalEmailId = reader.readStringOrNull(offsets[18]);
-  object.rawMerchantName = reader.readStringOrNull(offsets[19]);
-  object.subscriptionId = reader.readLongOrNull(offsets[20]);
-  object.subtotalAmount = reader.readDoubleOrNull(offsets[21]);
-  object.taxAmount = reader.readDoubleOrNull(offsets[22]);
-  object.tipAmount = reader.readDoubleOrNull(offsets[23]);
-  object.updatedAt = reader.readDateTimeOrNull(offsets[24]);
-  object.userVerified = reader.readBool(offsets[25]);
+  object.originalEmailId = reader.readStringOrNull(offsets[19]);
+  object.rawMerchantName = reader.readStringOrNull(offsets[20]);
+  object.subscriptionId = reader.readLongOrNull(offsets[21]);
+  object.subtotalAmount = reader.readDoubleOrNull(offsets[22]);
+  object.taxAmount = reader.readDoubleOrNull(offsets[23]);
+  object.tipAmount = reader.readDoubleOrNull(offsets[24]);
+  object.toAccountId = reader.readStringOrNull(offsets[25]);
+  object.updatedAt = reader.readDateTimeOrNull(offsets[26]);
+  object.userVerified = reader.readBool(offsets[27]);
   return object;
 }
 
@@ -326,25 +352,25 @@ P _transactionModelDeserializeProp<P>(
 ) {
   switch (propertyId) {
     case 0:
-      return (reader.readDouble(offset)) as P;
-    case 1:
       return (reader.readStringOrNull(offset)) as P;
+    case 1:
+      return (reader.readDouble(offset)) as P;
     case 2:
-      return (reader.readLongOrNull(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 3:
-      return (reader.readDateTime(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 4:
-      return (reader.readString(offset)) as P;
-    case 5:
       return (reader.readDateTime(offset)) as P;
+    case 5:
+      return (reader.readString(offset)) as P;
     case 6:
-      return (reader.readDoubleOrNull(offset)) as P;
+      return (reader.readDateTime(offset)) as P;
     case 7:
+      return (reader.readDoubleOrNull(offset)) as P;
+    case 8:
       return (_TransactionModelextractionConfidenceValueEnumMap[
               reader.readByteOrNull(offset)] ??
           ConfidenceLevel.high) as P;
-    case 8:
-      return (reader.readBool(offset)) as P;
     case 9:
       return (reader.readBool(offset)) as P;
     case 10:
@@ -354,34 +380,38 @@ P _transactionModelDeserializeProp<P>(
     case 12:
       return (reader.readBool(offset)) as P;
     case 13:
+      return (reader.readBool(offset)) as P;
+    case 14:
       return (_TransactionModelkindValueEnumMap[
               reader.readByteOrNull(offset)] ??
           TransactionKind.income) as P;
-    case 14:
-      return (reader.readDateTimeOrNull(offset)) as P;
     case 15:
-      return (reader.readString(offset)) as P;
+      return (reader.readDateTimeOrNull(offset)) as P;
     case 16:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readString(offset)) as P;
     case 17:
+      return (reader.readStringOrNull(offset)) as P;
+    case 18:
       return (_TransactionModeloriginValueEnumMap[
               reader.readByteOrNull(offset)] ??
           TransactionOrigin.emailDetected) as P;
-    case 18:
-      return (reader.readStringOrNull(offset)) as P;
     case 19:
       return (reader.readStringOrNull(offset)) as P;
     case 20:
-      return (reader.readLongOrNull(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 21:
-      return (reader.readDoubleOrNull(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 22:
       return (reader.readDoubleOrNull(offset)) as P;
     case 23:
       return (reader.readDoubleOrNull(offset)) as P;
     case 24:
-      return (reader.readDateTimeOrNull(offset)) as P;
+      return (reader.readDoubleOrNull(offset)) as P;
     case 25:
+      return (reader.readStringOrNull(offset)) as P;
+    case 26:
+      return (reader.readDateTimeOrNull(offset)) as P;
+    case 27:
       return (reader.readBool(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -401,10 +431,12 @@ const _TransactionModelextractionConfidenceValueEnumMap = {
 const _TransactionModelkindEnumValueMap = {
   'income': 0,
   'expense': 1,
+  'transfer': 2,
 };
 const _TransactionModelkindValueEnumMap = {
   0: TransactionKind.income,
   1: TransactionKind.expense,
+  2: TransactionKind.transfer,
 };
 const _TransactionModeloriginEnumValueMap = {
   'emailDetected': 0,
@@ -758,6 +790,160 @@ extension TransactionModelQueryWhere
 
 extension TransactionModelQueryFilter
     on QueryBuilder<TransactionModel, TransactionModel, QFilterCondition> {
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'accountId',
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'accountId',
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdEqualTo(
+    String? value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'accountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdGreaterThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'accountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdLessThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'accountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdBetween(
+    String? lower,
+    String? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'accountId',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'accountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'accountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdContains(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'accountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdMatches(String pattern, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'accountId',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'accountId',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      accountIdIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'accountId',
+        value: '',
+      ));
+    });
+  }
+
   QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
       amountEqualTo(
     double value, {
@@ -2657,6 +2843,160 @@ extension TransactionModelQueryFilter
   }
 
   QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'toAccountId',
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'toAccountId',
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdEqualTo(
+    String? value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'toAccountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdGreaterThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'toAccountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdLessThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'toAccountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdBetween(
+    String? lower,
+    String? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'toAccountId',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'toAccountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'toAccountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdContains(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'toAccountId',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdMatches(String pattern, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'toAccountId',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'toAccountId',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
+      toAccountIdIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'toAccountId',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterFilterCondition>
       updatedAtIsNull() {
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(const FilterCondition.isNull(
@@ -2749,6 +3089,20 @@ extension TransactionModelQueryLinks
 
 extension TransactionModelQuerySortBy
     on QueryBuilder<TransactionModel, TransactionModel, QSortBy> {
+  QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
+      sortByAccountId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'accountId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
+      sortByAccountIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'accountId', Sort.desc);
+    });
+  }
+
   QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
       sortByAmount() {
     return QueryBuilder.apply(this, (query) {
@@ -3083,6 +3437,20 @@ extension TransactionModelQuerySortBy
   }
 
   QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
+      sortByToAccountId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'toAccountId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
+      sortByToAccountIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'toAccountId', Sort.desc);
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
       sortByUpdatedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'updatedAt', Sort.asc);
@@ -3113,6 +3481,20 @@ extension TransactionModelQuerySortBy
 
 extension TransactionModelQuerySortThenBy
     on QueryBuilder<TransactionModel, TransactionModel, QSortThenBy> {
+  QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
+      thenByAccountId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'accountId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
+      thenByAccountIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'accountId', Sort.desc);
+    });
+  }
+
   QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
       thenByAmount() {
     return QueryBuilder.apply(this, (query) {
@@ -3460,6 +3842,20 @@ extension TransactionModelQuerySortThenBy
   }
 
   QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
+      thenByToAccountId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'toAccountId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
+      thenByToAccountIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'toAccountId', Sort.desc);
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QAfterSortBy>
       thenByUpdatedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'updatedAt', Sort.asc);
@@ -3490,6 +3886,13 @@ extension TransactionModelQuerySortThenBy
 
 extension TransactionModelQueryWhereDistinct
     on QueryBuilder<TransactionModel, TransactionModel, QDistinct> {
+  QueryBuilder<TransactionModel, TransactionModel, QDistinct>
+      distinctByAccountId({bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'accountId', caseSensitive: caseSensitive);
+    });
+  }
+
   QueryBuilder<TransactionModel, TransactionModel, QDistinct>
       distinctByAmount() {
     return QueryBuilder.apply(this, (query) {
@@ -3659,6 +4062,13 @@ extension TransactionModelQueryWhereDistinct
   }
 
   QueryBuilder<TransactionModel, TransactionModel, QDistinct>
+      distinctByToAccountId({bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'toAccountId', caseSensitive: caseSensitive);
+    });
+  }
+
+  QueryBuilder<TransactionModel, TransactionModel, QDistinct>
       distinctByUpdatedAt() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'updatedAt');
@@ -3678,6 +4088,13 @@ extension TransactionModelQueryProperty
   QueryBuilder<TransactionModel, int, QQueryOperations> idProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'id');
+    });
+  }
+
+  QueryBuilder<TransactionModel, String?, QQueryOperations>
+      accountIdProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'accountId');
     });
   }
 
@@ -3838,6 +4255,13 @@ extension TransactionModelQueryProperty
       tipAmountProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'tipAmount');
+    });
+  }
+
+  QueryBuilder<TransactionModel, String?, QQueryOperations>
+      toAccountIdProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'toAccountId');
     });
   }
 

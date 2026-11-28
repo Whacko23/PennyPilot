@@ -95,6 +95,43 @@ class CurrencyApiService {
     };
   }
 
+  /// Converts [amount] from [fromCurrency] to [toCurrency] using [rates]
+  /// (or cached/offline fallback rates when omitted).
+  static double convertAmount(
+    double amount, {
+    required String fromCurrency,
+    required String toCurrency,
+    Map<String, dynamic>? rates,
+  }) {
+    final from = fromCurrency.trim().toUpperCase();
+    final to = toCurrency.trim().toUpperCase();
+    if (from.isEmpty || to.isEmpty || from == to) return amount;
+
+    final table = rates ?? fallbackRates;
+    final rawFrom = table[from] ?? fallbackRates[from];
+    final rawTo = table[to] ?? fallbackRates[to];
+    final fromRate = rawFrom is num ? rawFrom.toDouble() : null;
+    final toRate = rawTo is num ? rawTo.toDouble() : null;
+    if (fromRate == null || fromRate <= 0 || toRate == null || toRate <= 0) {
+      return amount;
+    }
+    return amount / fromRate * toRate;
+  }
+
+  /// Synchronous conversion helper backed by this service's cached or offline rates.
+  double convertToTarget(
+    double amount, {
+    required String fromCurrency,
+    required String toCurrency,
+  }) {
+    return convertAmount(
+      amount,
+      fromCurrency: fromCurrency,
+      toCurrency: toCurrency,
+      rates: loadCachedOrFallback(),
+    );
+  }
+
   Future<void> _saveCache(Map<String, dynamic> rates) async {
     try {
       await _prefs?.setString(_cacheKey, json.encode(rates));

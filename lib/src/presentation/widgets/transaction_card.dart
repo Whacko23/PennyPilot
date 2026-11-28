@@ -70,6 +70,7 @@ class _TransactionCardState extends State<TransactionCard>
     final theme = Theme.of(context);
     final dateFormat = DateFormat('MMM d, y');
     final isIncome = widget.transaction.kind == TransactionKind.income;
+    final isTransfer = widget.transaction.kind == TransactionKind.transfer;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -150,7 +151,7 @@ class _TransactionCardState extends State<TransactionCard>
                       ),
                     ),
                     const SizedBox(width: 12),
-                    _buildAmountSection(theme, isIncome),
+                    _buildAmountSection(theme, isIncome, isTransfer),
                   ],
                 ),
                 if (widget.lineItems.isNotEmpty) _buildLineItemPreview(theme),
@@ -199,18 +200,28 @@ class _TransactionCardState extends State<TransactionCard>
     );
   }
 
-  Widget _buildAmountSection(ThemeData theme, bool isIncome) {
+  Widget _buildAmountSection(
+    ThemeData theme,
+    bool isIncome,
+    bool isTransfer,
+  ) {
+    final signedAmount = isTransfer
+        ? widget.transaction.amount
+        : widget.transaction.amount * (isIncome ? 1 : -1);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         AmountDisplay(
-          amount: widget.transaction.amount * (isIncome ? 1 : -1),
+          amount: signedAmount,
           currency: widget.transaction.currency,
-          showSign: true,
+          showSign: !isTransfer,
           style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.bold,
-            color:
-                isIncome ? Colors.green.shade600 : theme.colorScheme.onSurface,
+            color: isTransfer
+                ? theme.colorScheme.primary
+                : isIncome
+                    ? Colors.green.shade600
+                    : theme.colorScheme.onSurface,
           ),
         ),
         if (widget.showConfidence)
@@ -391,6 +402,9 @@ class _TransactionCardState extends State<TransactionCard>
   }
 
   IconData _getMerchantIcon() {
+    if (widget.transaction.kind == TransactionKind.transfer) {
+      return Icons.swap_horiz;
+    }
     final merchant = widget.transaction.merchantName.toLowerCase();
 
     if (merchant.contains('amazon')) return Icons.shopping_bag;

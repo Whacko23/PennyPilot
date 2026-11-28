@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
+import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
+import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:intl/intl.dart';
 
@@ -11,6 +13,8 @@ class SpendingPulseChart extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final transactionsAsync = ref.watch(recentTransactionsProvider);
+    final baseCurrency = ref.watch(appStateProvider).currencyCode;
+    final currencyService = ref.watch(currencyApiServiceProvider);
 
     return Card(
       elevation: 0,
@@ -34,12 +38,17 @@ class SpendingPulseChart extends ConsumerWidget {
                     .subtract(Duration(days: i));
                 daily[d] = 0;
               }
-              // Aggregate expense transactions by date
+              // Aggregate expense transactions by date (converted to base currency)
               for (final t in transactions) {
                 if (t.kind != TransactionKind.expense) continue;
                 final dateKey = DateTime(t.date.year, t.date.month, t.date.day);
                 if (daily.containsKey(dateKey)) {
-                  daily[dateKey] = (daily[dateKey] ?? 0) + t.amount;
+                  final amt = currencyService.convertToTarget(
+                    t.amount,
+                    fromCurrency: t.currency,
+                    toCurrency: baseCurrency,
+                  );
+                  daily[dateKey] = (daily[dateKey] ?? 0) + amt;
                 }
               }
 

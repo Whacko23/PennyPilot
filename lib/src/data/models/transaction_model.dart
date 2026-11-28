@@ -44,7 +44,13 @@ class TransactionModel {
   /// Reference to subscription if applicable
   int? subscriptionId;
 
-  /// Transaction type (income or expense)
+  /// Optional link to a local FinancialAccount ID in AccountsDebtService.
+  String? accountId;
+
+  /// Optional destination local FinancialAccount ID when kind is [TransactionKind.transfer].
+  String? toAccountId;
+
+  /// Transaction type (income, expense, or internal transfer/payment)
   @Enumerated(EnumType.ordinal)
   TransactionKind kind = TransactionKind.expense;
 
@@ -98,6 +104,7 @@ enum ConfidenceLevel {
 enum TransactionKind {
   income,
   expense,
+  transfer,
 }
 
 enum TransactionOrigin {

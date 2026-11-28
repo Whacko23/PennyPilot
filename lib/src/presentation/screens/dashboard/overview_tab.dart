@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pennypilot/src/presentation/providers/budget_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/add_transaction_sheet.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/split_settlements_sheet.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/transaction_details_screen.dart';
 import 'package:pennypilot/src/presentation/screens/subscriptions/subscription_details_screen.dart';
 import 'package:pennypilot/src/presentation/widgets/transaction_shimmer.dart';
@@ -59,6 +61,11 @@ class OverviewTab extends ConsumerWidget {
                   ),
                 ),
               IconButton(
+                icon: const Icon(Icons.pie_chart_outline),
+                tooltip: 'Budgets',
+                onPressed: () => context.push('/budgets'),
+              ),
+              IconButton(
                 icon: const Icon(Icons.insights_outlined),
                 tooltip: l10n.insights,
                 onPressed: () => context.push('/insights'),
@@ -80,6 +87,7 @@ class OverviewTab extends ConsumerWidget {
                 const AccountsDebtSummaryCard(),
                 const SizedBox(height: 16),
                 const SafeToSpend(),
+                const _LocalRemindersBanner(),
 
                 const SizedBox(height: 40),
                 _sectionHeader(context, l10n.spendingByCategory),
@@ -371,6 +379,112 @@ class OverviewTab extends ConsumerWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LocalRemindersBanner extends ConsumerWidget {
+  const _LocalRemindersBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final statuses = ref.watch(budgetStatusesProvider).valueOrNull ?? const [];
+    final subs = ref.watch(activeSubscriptionsProvider).valueOrNull ?? const [];
+    final splits = ref.watch(allSplitsProvider).valueOrNull ?? const [];
+
+    final alerts = <({
+      IconData icon,
+      Color color,
+      String text,
+      VoidCallback onTap,
+    })>[];
+
+    for (final s in statuses) {
+      if (s.isOverBudget) {
+        alerts.add((
+          icon: Icons.warning_amber_rounded,
+          color: theme.colorScheme.error,
+          text: '${s.label} is over budget (${s.percentUsed.toStringAsFixed(0)}%)',
+          onTap: () => context.push('/budgets'),
+        ));
+      } else if (s.isNearLimit) {
+        alerts.add((
+          icon: Icons.pie_chart_outline,
+          color: Colors.orange.shade700,
+          text: '${s.label} reached ${s.percentUsed.toStringAsFixed(0)}% of limit',
+          onTap: () => context.push('/budgets'),
+        ));
+      }
+    }
+
+    final now = DateTime.now();
+    for (final sub in subs) {
+      final days = sub.nextRenewalDate.difference(now).inDays + 1;
+      if (days >= 0 && days <= 3) {
+        alerts.add((
+          icon: Icons.event_repeat,
+          color: theme.colorScheme.primary,
+          text: days == 0
+              ? '${sub.serviceName} renews today'
+              : '${sub.serviceName} renews in $days day(s)',
+          onTap: () => context.go('/subscriptions'),
+        ));
+      }
+    }
+
+    final pendingSplits = splits
+        .where((sp) =>
+            !sp.split.isReimbursed &&
+            sp.split.participant.trim().toLowerCase() != 'personal')
+        .length;
+    if (pendingSplits > 0) {
+      alerts.add((
+        icon: Icons.call_split,
+        color: theme.colorScheme.tertiary,
+        text: '$pendingSplits bill split(s) awaiting reimbursement',
+        onTap: () {
+          showModalBottomSheet(
+            context: context,
+            isScrollControlled: true,
+            useSafeArea: true,
+            builder: (_) => const SplitSettlementsSheet(),
+          );
+        },
+      ));
+    }
+
+    if (alerts.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Card(
+        elevation: 0,
+        color: theme.colorScheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: theme.colorScheme.outlineVariant.withAlpha(64)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            children: alerts.take(3).map((a) {
+              return ListTile(
+                dense: true,
+                leading: Icon(a.icon, size: 20, color: a.color),
+                title: Text(
+                  a.text,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                trailing: const Icon(Icons.chevron_right, size: 18),
+                onTap: a.onTap,
+              );
+            }).toList(),
+          ),
         ),
       ),
     );

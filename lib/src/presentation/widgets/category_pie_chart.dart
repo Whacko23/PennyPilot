@@ -2,9 +2,12 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
+import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/data/models/category_model.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
+import 'package:pennypilot/src/services/currency_api_service.dart';
 
 class CategoryPieChart extends ConsumerStatefulWidget {
   const CategoryPieChart({super.key});
@@ -20,6 +23,8 @@ class _CategoryPieChartState extends ConsumerState<CategoryPieChart> {
   Widget build(BuildContext context) {
     final transactionsAsync = ref.watch(recentTransactionsProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
+    final baseCurrency = ref.watch(appStateProvider).currencyCode;
+    final currencyService = ref.watch(currencyApiServiceProvider);
     final theme = Theme.of(context);
 
     return transactionsAsync.when(
@@ -28,7 +33,12 @@ class _CategoryPieChartState extends ConsumerState<CategoryPieChart> {
 
         return categoriesAsync.when(
           data: (categories) {
-            final data = _processData(transactions, categories);
+            final data = _processData(
+              transactions,
+              categories,
+              baseCurrency,
+              currencyService,
+            );
             if (data.isEmpty) return const SizedBox.shrink();
 
             final total =
@@ -101,28 +111,50 @@ class _CategoryPieChartState extends ConsumerState<CategoryPieChart> {
   }
 
   Map<String, _CategoryData> _processData(
-      List<TransactionModel> transactions, List<CategoryModel> categories) {
+    List<TransactionModel> transactions,
+    List<CategoryModel> categories,
+    String baseCurrency,
+    CurrencyApiService currencyService,
+  ) {
     final Map<String, _CategoryData> result = {};
 
     for (final t in transactions) {
       if (t.kind != TransactionKind.expense) continue;
-      if (t.categoryId == null) continue;
 
-      final category = categories.firstWhere(
-        (c) => c.id == t.categoryId,
-        orElse: () => CategoryModel()
-          ..name = 'Unknown'
-          ..color = '#9E9E9E',
+      CategoryModel category;
+      if (t.categoryId != null) {
+        category = categories.firstWhere(
+          (c) => c.id == t.categoryId,
+          orElse: () => CategoryModel()
+            ..name = t.category ?? 'Other'
+            ..color = '#9E9E9E',
+        );
+      } else if (t.category != null && t.category!.trim().isNotEmpty) {
+        final norm = t.category!.trim().toLowerCase();
+        category = categories.firstWhere(
+          (c) => c.name.trim().toLowerCase() == norm,
+          orElse: () => CategoryModel()
+            ..name = t.category!.trim()
+            ..color = '#607D8B',
+        );
+      } else {
+        continue;
+      }
+
+      final amount = currencyService.convertToTarget(
+        t.amount,
+        fromCurrency: t.currency,
+        toCurrency: baseCurrency,
       );
 
       final existing = result[category.name];
       if (existing == null) {
         result[category.name] = _CategoryData(
-          amount: t.amount,
+          amount: amount,
           color: _parseColor(category.color),
         );
       } else {
-        existing.amount += t.amount;
+        existing.amount += amount;
       }
     }
 

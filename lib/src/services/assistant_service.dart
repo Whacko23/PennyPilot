@@ -149,12 +149,21 @@ class AssistantService {
     final budgetReply = await _tryHandleBudgetQuery(input, lower, currencySymbol);
     if (budgetReply != null) return budgetReply;
 
+    // 5b. Savings goals / sinking funds
+    final goalReply = await _tryHandleSavingsGoalCommand(input, lower, currencySymbol);
+    if (goalReply != null) return goalReply;
+
     // 6. Add or update income, gains, or monthly living expenses for payoff predictions
     final incomeGainReply =
         await _tryHandleAddOrUpdateIncomeOrGain(input, lower, currencySymbol);
     if (incomeGainReply != null) return incomeGainReply;
 
-    // 6b. Add or update bank/card/loan accounts for self or family members
+    // 6b. Transfers & debt payments between local accounts (offline)
+    final transferReply =
+        await _tryHandleTransferOrPayment(input, lower, currencySymbol);
+    if (transferReply != null) return transferReply;
+
+    // 6c. Add or update bank/card/loan accounts for self or family members
     final accountReply =
         await _tryHandleAddOrUpdateAccount(input, lower, currencySymbol);
     if (accountReply != null) return accountReply;
@@ -670,6 +679,34 @@ class AssistantService {
         ],
       );
     }
+    if (_matchesAny(lower, [
+      'apple pay',
+      'applepay',
+      'google wallet',
+      'google pay',
+      'tap to pay',
+      'wallet popup',
+      'ios shortcut',
+    ])) {
+      return const AssistantReply(
+        text:
+            'Configure Apple Pay iOS Shortcuts (`pennypilot://quick-add?...`) or Android Google Wallet tap capture to pop up a pre-filled confirmation sheet every time you pay — with zero bank logins.',
+        actions: [
+          AssistantAction(
+            label: 'Setup Wallet Tap Popups',
+            routeOrAction: '/wallet-tap',
+          ),
+        ],
+      );
+    }
+    if (_matchesAny(lower, ['open budget', 'show budget', 'budgets', 'category limit'])) {
+      return const AssistantReply(
+        text: 'Open Budgets & Category Limits to configure monthly caps and rollover rules.',
+        actions: [
+          AssistantAction(label: 'Open Budgets', routeOrAction: '/budgets'),
+        ],
+      );
+    }
     if (_matchesAny(lower, ['open debt planner', 'debt planner', 'accounts planner', 'open accounts'])) {
       return const AssistantReply(
         text: 'Open Accounts, Family Debt & APR Planner to inspect balances and payoff schedules.',
@@ -1122,6 +1159,7 @@ class AssistantService {
           return AssistantReply(
             text: 'Saved **$label** at **$currencySymbol${limit.toStringAsFixed(2)}**.',
             actions: const [
+              AssistantAction(label: 'Open Budgets', routeOrAction: '/budgets'),
               AssistantAction(label: 'Open Overview', routeOrAction: '/dashboard'),
             ],
           );
@@ -1170,7 +1208,200 @@ class AssistantService {
     return AssistantReply(
       text: buf.toString().trim(),
       actions: const [
+        AssistantAction(label: 'Open Budgets', routeOrAction: '/budgets'),
         AssistantAction(label: 'Open Overview', routeOrAction: '/dashboard'),
+      ],
+    );
+  }
+
+  Future<AssistantReply?> _tryHandleSavingsGoalCommand(
+    String input,
+    String lower,
+    String currencySymbol,
+  ) async {
+    final mentionsGoal = _matchesAny(lower, [
+      'savings goal',
+      'saving goal',
+      'sinking fund',
+      'emergency fund',
+      'my goals',
+      'add goal',
+    ]);
+    final isContribute = RegExp(
+      r'^\s*(?:save|contribute|put|deposit)\s+\$?\s*\d+(?:\.\d{1,2})?\s+(?:to|toward|towards|for|into)\s+.+',
+      caseSensitive: false,
+    ).hasMatch(input);
+    if (!mentionsGoal && !isContribute) return null;
+
+    final service = _accountsDebtService;
+
+    if (isContribute) {
+      final m = RegExp(
+        r'(?:save|contribute|put|deposit)\s+\$?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s+(?:to|toward|towards|for|into)\s+(.+)$',
+        caseSensitive: false,
+      ).firstMatch(input);
+      if (m != null) {
+        final delta = double.tryParse(m.group(1)!.replaceAll(',', '')) ?? 0.0;
+        final nameQuery = _stripTrailingPunctuation(m.group(2)!);
+        final match = service.findBestGoalMatch(nameQuery);
+        if (match != null && delta > 0) {
+          final updated = await service.contributeToGoal(match.id, delta);
+          if (updated != null) {
+            return AssistantReply(
+              text:
+                  'Added **$currencySymbol${delta.toStringAsFixed(2)}** to **${updated.name}** '
+                  '($currencySymbol${updated.currentAmount.toStringAsFixed(2)} / '
+                  '$currencySymbol${updated.targetAmount.toStringAsFixed(2)} • '
+                  '${updated.progressPercent.toStringAsFixed(0)}%).',
+              actions: const [
+                AssistantAction(
+                  label: 'Open Goals & Accounts',
+                  routeOrAction: 'action:accounts_debt',
+                ),
+              ],
+            );
+          }
+        }
+      }
+    }
+
+    final wantsCreate = _matchesAny(lower, ['add ', 'create ', 'set ', 'new ']) &&
+        !lower.contains('show');
+    if (wantsCreate) {
+      final amtMatch =
+          RegExp(r'\$?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)').firstMatch(input);
+      final targetAmt =
+          double.tryParse((amtMatch?.group(1) ?? '').replaceAll(',', '')) ??
+              0.0;
+      if (targetAmt > 0) {
+        var name = input
+            .replaceAll(
+                RegExp(r'\b(?:add|create|set|new|savings?\s+goal|sinking\s+fund|target|for)\b',
+                    caseSensitive: false),
+                ' ')
+            .replaceAll(
+                RegExp(r'\$?\s*\d+(?:,\d{3})*(?:\.\d{1,2})?'), ' ')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+        name = _stripTrailingPunctuation(name);
+        if (name.isEmpty) {
+          name = lower.contains('emergency')
+              ? 'Emergency Fund'
+              : 'Savings Goal';
+        }
+        final goal = await service.upsertSavingsGoal(
+          name: name,
+          targetAmount: targetAmt,
+        );
+        return AssistantReply(
+          text:
+              'Created savings goal **${goal.name}** with target **$currencySymbol${goal.targetAmount.toStringAsFixed(2)}**.',
+          actions: const [
+            AssistantAction(
+              label: 'Open Goals & Accounts',
+              routeOrAction: 'action:accounts_debt',
+            ),
+          ],
+        );
+      }
+    }
+
+    final goals = service.getSavingsGoals();
+    if (goals.isEmpty) {
+      return const AssistantReply(
+        text: r'No savings goals set yet. Say e.g. `Add savings goal Emergency Fund $10000` or open Goals & Accounts.',
+        actions: [
+          AssistantAction(
+            label: 'Open Goals & Accounts',
+            routeOrAction: 'action:accounts_debt',
+          ),
+        ],
+      );
+    }
+
+    final buf = StringBuffer('Savings Goals (${goals.length}):\n');
+    for (final g in goals) {
+      buf.writeln(
+        '• ${g.name}: $currencySymbol${g.currentAmount.toStringAsFixed(2)} / '
+        '$currencySymbol${g.targetAmount.toStringAsFixed(2)} '
+        '(${g.progressPercent.toStringAsFixed(0)}%)',
+      );
+    }
+    return AssistantReply(
+      text: buf.toString().trim(),
+      actions: const [
+        AssistantAction(
+          label: 'Open Goals & Accounts',
+          routeOrAction: 'action:accounts_debt',
+        ),
+      ],
+    );
+  }
+
+  Future<AssistantReply?> _tryHandleTransferOrPayment(
+    String input,
+    String lower,
+    String currencySymbol,
+  ) async {
+    final service = _accountsDebtService;
+
+    final mFromTo = RegExp(
+      r'(?:transfer|move|send|pay)\s+\$?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s+from\s+(.+?)\s+to\s+(.+)$',
+      caseSensitive: false,
+    ).firstMatch(input);
+    final mToFrom = RegExp(
+      r'pay\s+\$?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s+(?:to|toward|towards)\s+(.+?)\s+from\s+(.+)$',
+      caseSensitive: false,
+    ).firstMatch(input);
+    final m = mFromTo ?? mToFrom;
+    if (m == null) return null;
+
+    final amount = double.tryParse(m.group(1)!.replaceAll(',', '')) ?? 0.0;
+    if (amount <= 0) return null;
+    final rawFrom = _stripTrailingPunctuation(mFromTo != null ? m.group(2)! : m.group(3)!);
+    final rawTo = _stripTrailingPunctuation(mFromTo != null ? m.group(3)! : m.group(2)!);
+
+    final fromAcct = service.findBestMatch(query: rawFrom);
+    final toAcct = service.findBestMatch(query: rawTo);
+    if (fromAcct == null && toAcct == null) return null;
+
+    final fromLabel = fromAcct?.accountName ?? rawFrom;
+    final toLabel = toAcct?.accountName ?? rawTo;
+    final tx = TransactionModel()
+      ..merchantName = '$fromLabel -> $toLabel'
+      ..rawMerchantName = '$fromLabel -> $toLabel'
+      ..amount = amount
+      ..date = DateTime.now()
+      ..kind = TransactionKind.transfer
+      ..origin = TransactionOrigin.manual
+      ..category = toAcct?.isDebt == true ? 'Credit Card Payment' : 'Account Transfer'
+      ..accountId = fromAcct?.id
+      ..toAccountId = toAcct?.id
+      ..extractionConfidence = ConfidenceLevel.high
+      ..userVerified = true
+      ..notes = 'Transfer recorded offline via PennyPilot Assistant'
+      ..createdAt = DateTime.now();
+
+    await _isar.writeTxn(() async {
+      await _isar.transactionModels.put(tx);
+    });
+    await service.applyTransactionToAccounts(
+      kind: TransactionKind.transfer,
+      amount: amount,
+      accountId: fromAcct?.id,
+      toAccountId: toAcct?.id,
+    );
+
+    return AssistantReply(
+      text:
+          'Recorded transfer of **$currencySymbol${amount.toStringAsFixed(2)}** '
+          'from **$fromLabel** to **$toLabel** and updated local balances.',
+      actions: const [
+        AssistantAction(
+          label: 'Open Debt & Accounts',
+          routeOrAction: 'action:accounts_debt',
+        ),
+        AssistantAction(label: 'View Transactions', routeOrAction: '/transactions'),
       ],
     );
   }

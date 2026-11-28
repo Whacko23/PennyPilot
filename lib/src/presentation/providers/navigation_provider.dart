@@ -17,6 +17,8 @@ import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_
 import 'package:pennypilot/src/presentation/screens/transactions/products_list_screen.dart';
 import 'package:pennypilot/src/presentation/screens/accounts/accounts_debt_screen.dart';
 import 'package:pennypilot/src/presentation/screens/assistant/assistant_screen.dart';
+import 'package:pennypilot/src/presentation/screens/budgets/budgets_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/wallet_tap_setup_screen.dart';
 import 'package:pennypilot/src/presentation/widgets/status_dialogs.dart';
 import 'package:pennypilot/src/presentation/providers/email_provider.dart';
 import 'package:pennypilot/src/presentation/screens/subscriptions/subscription_intelligence_dashboard.dart';
@@ -95,6 +97,16 @@ GoRouter router(RouterRef ref) {
         path: '/settings',
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/budgets',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const BudgetsScreen(),
+      ),
+      GoRoute(
+        path: '/wallet-tap',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const WalletTapSetupScreen(),
       ),
     ],
   );
@@ -211,12 +223,15 @@ class DashboardShell extends ConsumerWidget {
 
     showModalBottomSheet(
       context: parentContext,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               ListTile(
                 leading: const Icon(Icons.receipt_long),
                 title: Text(l10n.addEntry),
@@ -291,6 +306,24 @@ class DashboardShell extends ConsumerWidget {
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.pie_chart_outline),
+                title: const Text('Budgets & Category Limits'),
+                subtitle: const Text('Monthly cap, rollovers & category progress'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  parentContext.push('/budgets');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.contactless_outlined),
+                title: const Text('Apple Pay / Google Wallet Popups'),
+                subtitle: const Text('Instant tap-to-pay shortcut & alert setup'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  parentContext.push('/wallet-tap');
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.sync),
                 title: Text(l10n.scanEmails),
                 onTap: () {
@@ -298,7 +331,8 @@ class DashboardShell extends ConsumerWidget {
                   _performEmailScan(parentContext, ref);
                 },
               ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

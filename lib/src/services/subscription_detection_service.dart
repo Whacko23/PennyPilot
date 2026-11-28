@@ -16,8 +16,8 @@ class SubscriptionDetectionService extends _$SubscriptionDetectionService {
           'assets/models/subscription_detector.tflite');
       _logger.info('TFLite interpreter loaded successfully');
     } catch (e) {
-      _logger.warning(
-          'Failed to load TFLite model: $e. Using fallback detection.');
+      _logger.fine(
+          'Bundled TFLite model not present ($e); using offline heuristic subscription detection.');
     }
   }
 

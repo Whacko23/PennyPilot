@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:isar/isar.dart';
 import 'package:pennypilot/src/services/budget_service.dart';
 import 'package:pennypilot/src/data/models/budget_model.dart';
+import 'package:pennypilot/src/data/models/category_model.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/data/models/subscription_model.dart';
 
@@ -17,6 +18,7 @@ void main() {
     isar = await Isar.open(
       [
         BudgetModelSchema,
+        CategoryModelSchema,
         TransactionModelSchema,
         SubscriptionModelSchema,
         SpendingSplitModelSchema
@@ -92,6 +94,106 @@ void main() {
         () async {
       final result = await service.calculateSafeToSpend();
       expect(result.isBudgetSet, isFalse);
+    });
+
+    test(
+        'getBudgetStatuses tracks category spend by id or name, converts currency, and excludes transfers',
+        () async {
+      final now = DateTime.now();
+      late int groceriesId;
+      await isar.writeTxn(() async {
+        groceriesId = await isar.categoryModels.put(CategoryModel()
+          ..name = 'Groceries'
+          ..icon = 'shopping_cart'
+          ..color = '#4CAF50'
+          ..isSystem = false
+          ..order = 0
+          ..isActive = true
+          ..transactionCount = 0
+          ..createdAt = now);
+        // Matched via category string (as saved by manual entry)
+        await isar.transactionModels.put(TransactionModel()
+          ..merchantName = 'Walmart'
+          ..amount = 150
+          ..category = 'Groceries'
+          ..kind = TransactionKind.expense
+          ..currency = 'USD'
+          ..date = now
+          ..createdAt = now);
+        // Matched via categoryId and EUR currency (92 EUR == 100 USD fallback rate)
+        await isar.transactionModels.put(TransactionModel()
+          ..merchantName = 'Aldi EU'
+          ..amount = 92
+          ..categoryId = groceriesId
+          ..kind = TransactionKind.expense
+          ..currency = 'EUR'
+          ..date = now
+          ..createdAt = now);
+        // Internal transfer must NOT count toward spending budget
+        await isar.transactionModels.put(TransactionModel()
+          ..merchantName = 'Checking -> Visa Card'
+          ..amount = 500
+          ..categoryId = groceriesId
+          ..kind = TransactionKind.transfer
+          ..currency = 'USD'
+          ..date = now
+          ..createdAt = now);
+      });
+
+      await service.setBudget(limitAmount: 1000);
+      await service.setBudget(
+        categoryId: groceriesId,
+        limitAmount: 300,
+        rollover: true,
+      );
+
+      final statuses = await service.getBudgetStatuses(targetCurrency: 'USD');
+      expect(statuses.length, 2);
+      final groceriesStatus =
+          statuses.firstWhere((s) => s.budget.categoryId == groceriesId);
+      expect(groceriesStatus.spent, closeTo(250.0, 0.5));
+      expect(groceriesStatus.isNearLimit, isTrue);
+      expect(groceriesStatus.isOverBudget, isFalse);
+
+      await service.deleteBudget(groceriesId);
+      final afterDelete = await service.getAllBudgets();
+      expect(afterDelete.length, 1);
+    });
+
+    test('splits track reimbursements cleanly via getAllSplits & markSplitReimbursed',
+        () async {
+      final now = DateTime.now();
+      late int txId;
+      await isar.writeTxn(() async {
+        txId = await isar.transactionModels.put(TransactionModel()
+          ..merchantName = 'Dinner Group'
+          ..amount = 120
+          ..kind = TransactionKind.expense
+          ..date = now
+          ..createdAt = now);
+      });
+
+      await service.createSplit(txId, [
+        SpendingSplitModel()
+          ..transactionId = txId
+          ..participant = 'Personal'
+          ..amount = 60
+          ..createdAt = now,
+        SpendingSplitModel()
+          ..transactionId = txId
+          ..participant = 'Alex'
+          ..amount = 60
+          ..createdAt = now,
+      ]);
+
+      final pending = await service.getAllSplits(onlyUnreimbursed: true);
+      expect(pending.length, 2);
+      final alexSplit = pending.firstWhere((s) => s.split.participant == 'Alex');
+      await service.markSplitReimbursed(alexSplit.split.id, true);
+
+      final stillPending = await service.getAllSplits(onlyUnreimbursed: true);
+      expect(stillPending.length, 1);
+      expect(stillPending.first.split.participant, 'Personal');
     });
   });
 }

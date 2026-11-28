@@ -41,8 +41,9 @@ class _AccountsDebtSummaryCardState
     final money = NumberFormat.currency(symbol: symbol, decimalDigits: 2);
     final allAccounts = service.getAccounts();
     final allIncome = service.getIncomeAndGains();
+    final allGoals = service.getSavingsGoals();
 
-    if (allAccounts.isEmpty && allIncome.isEmpty) {
+    if (allAccounts.isEmpty && allIncome.isEmpty && allGoals.isEmpty) {
       return Card(
         elevation: 0,
         color: theme.colorScheme.surfaceContainerLow,
@@ -205,6 +206,18 @@ class _AccountsDebtSummaryCardState
                   '${summary.totalDebt > 0 && !rec.activePlan.hitMaxHorizon ? ' • Debt-free in ${rec.activePlan.monthsToDebtFree} mo' : ''}',
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              if (allGoals.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Savings Goals (${allGoals.length}): '
+                  '${money.format(allGoals.fold<double>(0.0, (s, g) => s + g.currentAmount))} '
+                  'of ${money.format(allGoals.fold<double>(0.0, (s, g) => s + g.targetAmount))}',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.primary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),

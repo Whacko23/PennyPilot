@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'package:cryptography/cryptography.dart';
 import 'package:isar/isar.dart';
 import 'package:pennypilot/src/data/database/app_database.dart';
 import 'package:pennypilot/src/data/models/budget_model.dart';
@@ -118,6 +120,7 @@ class BackupService {
     final lineItems = await _isar.receiptLineItemModels.where().findAll();
     final subs = await _isar.subscriptionModels.where().findAll();
     final budgets = await _isar.budgetModels.where().findAll();
+    final splits = await _isar.spendingSplitModels.where().findAll();
 
     final itemsByTx = <int, List<Map<String, dynamic>>>{};
     for (final li in lineItems) {
@@ -134,7 +137,7 @@ class BackupService {
 
     final payload = {
       'exportedAt': DateTime.now().toIso8601String(),
-      'version': 3,
+      'version': 4,
       'transactions': transactions.map((t) {
         final link = _reconciliationService?.getLink(t.id);
         return {
@@ -152,9 +155,12 @@ class BackupService {
           'origin': t.origin.name,
           'categoryId': t.categoryId,
           'category': t.category,
+          'accountId': t.accountId,
+          'toAccountId': t.toAccountId,
           'isSubscription': t.isSubscription,
           'isRecurring': t.isRecurring,
           'hasLineItems': t.hasLineItems,
+          'hasSplits': t.hasSplits,
           'userVerified': t.userVerified,
           'notes': t.notes,
           'lineItems': itemsByTx[t.id] ?? const [],
@@ -179,12 +185,27 @@ class BackupService {
                 'limitAmount': b.limitAmount,
                 'currency': b.currency,
                 'period': b.period.name,
+                'rollover': b.rollover,
+                'carryOverAmount': b.carryOverAmount,
+              })
+          .toList(),
+      'spendingSplits': splits
+          .map((sp) => {
+                'transactionId': sp.transactionId,
+                'amount': sp.amount,
+                'participant': sp.participant,
+                'isReimbursed': sp.isReimbursed,
+                if (sp.notes != null) 'notes': sp.notes,
+                'createdAt': sp.createdAt.toIso8601String(),
               })
           .toList(),
       if (_accountsDebtService != null)
         'financialAccounts': _accountsDebtService.exportJsonList(),
       if (_accountsDebtService != null)
         'financialIncomeGains': _accountsDebtService.exportIncomeJsonList(),
+      if (_accountsDebtService != null)
+        'financialSavingsGoals':
+            _accountsDebtService.exportSavingsGoalsJsonList(),
       if (_accountsDebtService != null)
         'monthlyLivingExpenses': _accountsDebtService.monthlyLivingExpenses,
       if (_prefs != null)
@@ -205,17 +226,124 @@ class BackupService {
     return jsonFile;
   }
 
-  /// Restores a portable JSON backup (v2 or v3) into local Isar & SharedPreferences.
+  /// Checks whether [raw] is a passphrase-encrypted PennyPilot backup envelope.
+  static bool isEncryptedBackupContent(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map &&
+          decoded['format'] == 'pennypilot-encrypted-v1';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Exports a passphrase-encrypted AES-256-GCM backup file.
+  Future<File> exportEncryptedBackupJson({
+    required String passphrase,
+    bool share = true,
+    Directory? outputDir,
+  }) async {
+    final cleanPass = passphrase.trim();
+    if (cleanPass.length < 4) {
+      throw ArgumentError('Passphrase must be at least 4 characters.');
+    }
+    final tempDir = outputDir ?? await getTemporaryDirectory();
+    final plainFile = await exportFullBackupJson(
+      share: false,
+      outputDir: tempDir,
+    );
+    final plainText = await plainFile.readAsString();
+
+    final rng = math.Random.secure();
+    final salt = List<int>.generate(16, (_) => rng.nextInt(256));
+    final pbkdf2 = Pbkdf2(
+      macAlgorithm: Hmac.sha256(),
+      iterations: 100000,
+      bits: 256,
+    );
+    final key = await pbkdf2.deriveKeyFromPassword(
+      password: cleanPass,
+      nonce: salt,
+    );
+    final aesGcm = AesGcm.with256bits();
+    final secretBox = await aesGcm.encrypt(
+      utf8.encode(plainText),
+      secretKey: key,
+    );
+
+    final envelope = {
+      'format': 'pennypilot-encrypted-v1',
+      'kdf': 'pbkdf2-sha256',
+      'iterations': 100000,
+      'salt': base64Encode(salt),
+      'nonce': base64Encode(secretBox.nonce),
+      'mac': base64Encode(secretBox.mac.bytes),
+      'ciphertext': base64Encode(secretBox.cipherText),
+      'exportedAt': DateTime.now().toIso8601String(),
+    };
+
+    final outFile = File('${tempDir.path}/pennypilot_encrypted_backup.json');
+    await outFile.writeAsString(jsonEncode(envelope));
+    if (await plainFile.exists()) {
+      try {
+        await plainFile.delete();
+      } catch (_) {}
+    }
+
+    if (share) {
+      await Share.shareXFiles(
+        [XFile(outFile.path)],
+        text: 'PennyPilot Encrypted Backup',
+      );
+    }
+    return outFile;
+  }
+
+  /// Restores a portable JSON backup (plain v2/v3/v4 or encrypted v1) into
+  /// local Isar & SharedPreferences.
   Future<BackupRestoreResult> restoreFullBackupJson(
     File file, {
     bool clearExisting = false,
+    String? passphrase,
   }) async {
     final raw = await file.readAsString();
-    final decoded = jsonDecode(raw);
+    var decoded = jsonDecode(raw);
     if (decoded is! Map) {
       throw const FormatException('Invalid PennyPilot JSON backup file.');
     }
-    final payload = Map<String, dynamic>.from(decoded);
+    var payload = Map<String, dynamic>.from(decoded);
+    if (payload['format'] == 'pennypilot-encrypted-v1') {
+      final pass = passphrase?.trim() ?? '';
+      if (pass.isEmpty) {
+        throw const FormatException(
+          'This backup is encrypted. Please enter the backup passphrase.',
+        );
+      }
+      final salt = base64Decode(payload['salt']?.toString() ?? '');
+      final nonce = base64Decode(payload['nonce']?.toString() ?? '');
+      final macBytes = base64Decode(payload['mac']?.toString() ?? '');
+      final cipherBytes = base64Decode(payload['ciphertext']?.toString() ?? '');
+      final iterations = (payload['iterations'] as num?)?.toInt() ?? 100000;
+      final pbkdf2 = Pbkdf2(
+        macAlgorithm: Hmac.sha256(),
+        iterations: iterations,
+        bits: 256,
+      );
+      final key = await pbkdf2.deriveKeyFromPassword(
+        password: pass,
+        nonce: salt,
+      );
+      final aesGcm = AesGcm.with256bits();
+      final clearBytes = await aesGcm.decrypt(
+        SecretBox(cipherBytes, nonce: nonce, mac: Mac(macBytes)),
+        secretKey: key,
+      );
+      final inner = jsonDecode(utf8.decode(clearBytes));
+      if (inner is! Map) {
+        throw const FormatException('Corrupt encrypted backup payload.');
+      }
+      payload = Map<String, dynamic>.from(inner);
+    }
 
     if (clearExisting) {
       await nuclearWipe();
@@ -229,10 +357,12 @@ class BackupService {
 
     final pendingLineMeta = <({int id, LineItemMetadata meta})>[];
     final pendingLinks = <({int txId, ReconciliationLink link})>[];
+    final oldToNewTxId = <int, int>{};
 
     final rawTxs = (payload['transactions'] as List?) ?? const [];
     final rawSubs = (payload['subscriptions'] as List?) ?? const [];
     final rawBudgets = (payload['budgets'] as List?) ?? const [];
+    final rawSplits = (payload['spendingSplits'] as List?) ?? const [];
 
     await _isar.writeTxn(() async {
       for (final rawTx in rawTxs) {
@@ -255,15 +385,20 @@ class BackupService {
           ..origin = _parseTransactionOrigin(map['origin']?.toString())
           ..categoryId = (map['categoryId'] as num?)?.toInt()
           ..category = map['category']?.toString()
+          ..accountId = map['accountId']?.toString()
+          ..toAccountId = map['toAccountId']?.toString()
           ..isSubscription = map['isSubscription'] == true
           ..isRecurring = map['isRecurring'] == true
           ..hasLineItems =
               map['hasLineItems'] == true || rawItems.isNotEmpty
+          ..hasSplits = map['hasSplits'] == true
           ..userVerified = map['userVerified'] == true
           ..notes = map['notes']?.toString()
           ..createdAt = DateTime.now();
 
         final txId = await _isar.transactionModels.put(tx);
+        final oldId = (map['id'] as num?)?.toInt();
+        if (oldId != null) oldToNewTxId[oldId] = txId;
         txRestored++;
 
         for (var i = 0; i < rawItems.length; i++) {
@@ -346,10 +481,30 @@ class BackupService {
         model.limitAmount = (bMap['limitAmount'] as num?)?.toDouble() ?? 0.0;
         model.currency = bMap['currency']?.toString() ?? model.currency;
         model.period = _parseBudgetPeriod(bMap['period']?.toString());
+        model.rollover = bMap['rollover'] == true;
+        model.carryOverAmount =
+            (bMap['carryOverAmount'] as num?)?.toDouble() ?? 0.0;
         model.isActive = true;
         model.updatedAt = DateTime.now();
         await _isar.budgetModels.put(model);
         budgetsRestored++;
+      }
+
+      for (final rawSplit in rawSplits) {
+        if (rawSplit is! Map) continue;
+        final sMap = Map<String, dynamic>.from(rawSplit);
+        final origTxId = (sMap['transactionId'] as num?)?.toInt();
+        final newTxId = origTxId != null ? (oldToNewTxId[origTxId] ?? origTxId) : null;
+        if (newTxId == null) continue;
+        final split = SpendingSplitModel()
+          ..transactionId = newTxId
+          ..amount = (sMap['amount'] as num?)?.toDouble() ?? 0.0
+          ..participant = sMap['participant']?.toString() ?? 'Shared'
+          ..isReimbursed = sMap['isReimbursed'] == true
+          ..notes = sMap['notes']?.toString()
+          ..createdAt = DateTime.tryParse(sMap['createdAt']?.toString() ?? '') ??
+              DateTime.now();
+        await _isar.spendingSplitModels.put(split);
       }
     });
 
@@ -390,6 +545,14 @@ class BackupService {
     final savedExpenses = (payload['monthlyLivingExpenses'] as num?)?.toDouble();
     if (_accountsDebtService != null && savedExpenses != null) {
       await _accountsDebtService.setMonthlyLivingExpenses(savedExpenses);
+    }
+
+    final rawGoals = (payload['financialSavingsGoals'] as List?) ?? const [];
+    if (_accountsDebtService != null && rawGoals.isNotEmpty) {
+      await _accountsDebtService.importSavingsGoalsFromJsonList(
+        rawGoals,
+        replaceExisting: clearExisting,
+      );
     }
 
     return BackupRestoreResult(

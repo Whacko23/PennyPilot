@@ -19,7 +19,9 @@ import 'package:pennypilot/src/services/data_export_service.dart';
 import 'package:pennypilot/src/services/budget_service.dart';
 import 'package:pennypilot/src/services/bank_statement_service.dart';
 import 'package:pennypilot/src/services/transaction_reconciliation_service.dart';
+import 'package:pennypilot/src/services/wallet_tap_service.dart';
 
+import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
 import 'package:pennypilot/src/presentation/providers/database_provider.dart';
 import 'package:pennypilot/src/presentation/providers/theme_provider.dart';
 export 'package:pennypilot/src/presentation/providers/database_provider.dart';
@@ -82,6 +84,13 @@ final productGroupingServiceProvider =
   return ProductGroupingService(prefs);
 });
 
+// Apple Pay Shortcuts & Google Wallet tap-to-pay quick popup coordinator
+final walletTapServiceProvider =
+    ChangeNotifierProvider<WalletTapService>((ref) {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  return WalletTapService(prefs);
+});
+
 // Conversational assistant bot provider with local DB/barcode/budget/reconciliation/LLM tool execution
 final assistantServiceProvider = Provider<AssistantService>((ref) {
   final isar = ref.watch(isarProvider);
@@ -133,7 +142,8 @@ final dataExportServiceProvider = Provider<DataExportService>((ref) {
 // Budget service provider
 final budgetServiceProvider = Provider<BudgetService>((ref) {
   final isar = ref.watch(isarProvider);
-  return BudgetService(isar);
+  final currencyService = ref.watch(currencyApiServiceProvider);
+  return BudgetService(isar, currencyService);
 });
 
 // Transaction reconciliation service (links receipts <-> bank statements + photos)

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
+import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/providers/transaction_provider.dart';
 import 'package:intl/intl.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
@@ -30,6 +31,8 @@ class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
   late bool _isRecurring;
   late bool _isSubscription;
   late TransactionKind _transactionKind;
+  String? _accountId;
+  String? _toAccountId;
 
   bool _isSaving = false;
 
@@ -47,6 +50,8 @@ class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
     _isRecurring = widget.transaction.isRecurring;
     _isSubscription = widget.transaction.isSubscription;
     _transactionKind = widget.transaction.kind;
+    _accountId = widget.transaction.accountId;
+    _toAccountId = widget.transaction.toAccountId;
   }
 
   @override
@@ -97,6 +102,9 @@ class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
         ..isRecurring = _isRecurring
         ..isSubscription = _isSubscription
         ..kind = _transactionKind
+        ..accountId = _accountId
+        ..toAccountId =
+            _transactionKind == TransactionKind.transfer ? _toAccountId : null
         ..isManuallyEdited = true
         ..manualEditTimestamp = DateTime.now()
         ..updatedAt = DateTime.now();
@@ -318,11 +326,15 @@ class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
                       Icon(
                         kind == TransactionKind.income
                             ? Icons.arrow_downward
-                            : Icons.arrow_upward,
+                            : kind == TransactionKind.transfer
+                                ? Icons.swap_horiz
+                                : Icons.arrow_upward,
                         size: 16,
                         color: kind == TransactionKind.income
                             ? Colors.green
-                            : Colors.red,
+                            : kind == TransactionKind.transfer
+                                ? theme.colorScheme.primary
+                                : Colors.red,
                       ),
                       const SizedBox(width: 8),
                       Text(kind.name[0].toUpperCase() + kind.name.substring(1)),
@@ -338,6 +350,72 @@ class _EditTransactionScreenState extends ConsumerState<EditTransactionScreen> {
                 }
               },
             ),
+            if (ref.watch(accountsDebtServiceProvider).getAccounts().isNotEmpty) ...[
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String?>(
+                initialValue: ref
+                        .watch(accountsDebtServiceProvider)
+                        .getAccounts()
+                        .any((a) => a.id == _accountId)
+                    ? _accountId
+                    : null,
+                decoration: InputDecoration(
+                  labelText: _transactionKind == TransactionKind.transfer
+                      ? 'From Local Account'
+                      : 'Local Account (Optional)',
+                  border: const OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('None / Unassigned'),
+                  ),
+                  ...ref
+                      .watch(accountsDebtServiceProvider)
+                      .getAccounts()
+                      .map(
+                        (a) => DropdownMenuItem<String?>(
+                          value: a.id,
+                          child: Text(a.displayLabel),
+                        ),
+                      ),
+                ],
+                onChanged: (v) => setState(() => _accountId = v),
+              ),
+              if (_transactionKind == TransactionKind.transfer) ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String?>(
+                  initialValue: ref
+                          .watch(accountsDebtServiceProvider)
+                          .getAccounts()
+                          .any((a) => a.id == _toAccountId)
+                      ? _toAccountId
+                      : null,
+                  decoration: const InputDecoration(
+                    labelText: 'To Local Account / Debt Card',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.credit_card_outlined),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('None / Unassigned'),
+                    ),
+                    ...ref
+                        .watch(accountsDebtServiceProvider)
+                        .getAccounts()
+                        .map(
+                          (a) => DropdownMenuItem<String?>(
+                            value: a.id,
+                            child: Text(a.displayLabel),
+                          ),
+                        ),
+                  ],
+                  onChanged: (v) => setState(() => _toAccountId = v),
+                ),
+              ],
+            ],
 
             const SizedBox(height: 24),
 

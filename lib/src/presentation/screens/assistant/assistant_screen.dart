@@ -7,7 +7,9 @@ import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/providers/theme_provider.dart';
 import 'package:pennypilot/src/presentation/screens/accounts/accounts_debt_screen.dart';
+import 'package:pennypilot/src/presentation/screens/budgets/budgets_screen.dart';
 import 'package:pennypilot/src/presentation/screens/settings/local_llm_settings_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/wallet_tap_setup_screen.dart';
 import 'package:pennypilot/src/presentation/screens/settings/settings_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/products_list_screen.dart';
@@ -233,6 +235,18 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     if (target == '/settings') {
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(builder: (_) => const SettingsScreen()),
+      );
+      return;
+    }
+    if (target == '/budgets' || target == 'action:budgets') {
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute(builder: (_) => const BudgetsScreen()),
+      );
+      return;
+    }
+    if (target == '/wallet-tap' || target == 'action:wallet_tap') {
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute(builder: (_) => const WalletTapSetupScreen()),
       );
       return;
     }

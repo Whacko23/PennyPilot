@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/data/models/category_model.dart';
@@ -9,6 +10,8 @@ import 'package:intl/intl.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
+import 'package:pennypilot/src/services/accounts_debt_service.dart';
+import 'package:pennypilot/src/services/currency_api_service.dart';
 
 class InsightsScreen extends ConsumerWidget {
   const InsightsScreen({super.key});
@@ -19,6 +22,8 @@ class InsightsScreen extends ConsumerWidget {
     final categoriesAsync = ref.watch(categoriesProvider);
     final appCurrency = ref.watch(appStateProvider).currencyCode;
     final currencySymbol = CurrencyInfo.getSymbol(appCurrency);
+    final currencyService = ref.watch(currencyApiServiceProvider);
+    final accountsService = ref.watch(accountsDebtServiceProvider);
 
     final currencyFormat = NumberFormat.currency(
       symbol: currencySymbol,
@@ -28,8 +33,15 @@ class InsightsScreen extends ConsumerWidget {
     return Scaffold(
       body: transactionsAsync.when(
         data: (transactions) => categoriesAsync.when(
-          data: (categories) =>
-              _buildInsights(context, transactions, categories, currencyFormat),
+          data: (categories) => _buildInsights(
+            context,
+            transactions,
+            categories,
+            currencyFormat,
+            appCurrency,
+            currencyService,
+            accountsService,
+          ),
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, s) => Center(
               child: Text(AppLocalizations.of(context)!
@@ -48,8 +60,12 @@ class InsightsScreen extends ConsumerWidget {
     List<TransactionModel> transactions,
     List<CategoryModel> categories,
     NumberFormat currencyFormat,
+    String baseCurrency,
+    CurrencyApiService currencyService,
+    AccountsDebtService accountsService,
   ) {
     final l10n = AppLocalizations.of(context)!;
+    final accountsSummary = accountsService.summarize();
     if (transactions.isEmpty) {
       return CustomScrollView(
         slivers: [
@@ -107,22 +123,33 @@ class InsightsScreen extends ConsumerWidget {
       );
     }
 
-    // Calculate expenditure stats (expenses only so bank deposits do not inflate spend)
+    // Calculate expenditure stats (expenses only so income & transfers do not inflate spend)
     final expenseTransactions = transactions
         .where((t) => t.kind == TransactionKind.expense)
         .toList();
+    final incomeTransactions = transactions
+        .where((t) => t.kind == TransactionKind.income)
+        .toList();
+    double toBase(TransactionModel t) => currencyService.convertToTarget(
+          t.amount,
+          fromCurrency: t.currency,
+          toCurrency: baseCurrency,
+        );
     final totalSpent =
-        expenseTransactions.fold<double>(0, (sum, t) => sum + t.amount);
+        expenseTransactions.fold<double>(0, (sum, t) => sum + toBase(t));
+    final totalIncome =
+        incomeTransactions.fold<double>(0, (sum, t) => sum + toBase(t));
     final categoryTotals = <int, double>{};
     final merchantTotals = <String, double>{};
 
     for (final t in expenseTransactions) {
+      final converted = toBase(t);
       if (t.categoryId != null) {
         categoryTotals[t.categoryId!] =
-            (categoryTotals[t.categoryId!] ?? 0) + t.amount;
+            (categoryTotals[t.categoryId!] ?? 0) + converted;
       }
       merchantTotals[t.merchantName] =
-          (merchantTotals[t.merchantName] ?? 0) + t.amount;
+          (merchantTotals[t.merchantName] ?? 0) + converted;
     }
 
     // Sort merchants by spending
@@ -130,7 +157,16 @@ class InsightsScreen extends ConsumerWidget {
       ..sort((a, b) => b.value.compareTo(a.value));
 
     // Get time-based series (last 6 months)
-    final monthlyData = _getMonthlyData(expenseTransactions);
+    final monthlyData = _getMonthlyData(
+      expenseTransactions,
+      baseCurrency,
+      currencyService,
+    );
+    final cashFlowData = _getCashFlowData(
+      transactions,
+      baseCurrency,
+      currencyService,
+    );
 
     return CustomScrollView(
       slivers: [
@@ -155,6 +191,18 @@ class InsightsScreen extends ConsumerWidget {
             delegate: SliverChildListDelegate([
               _buildSummaryRow(
                   context, totalSpent, expenseTransactions, currencyFormat),
+              const SizedBox(height: 16),
+              _buildCashFlowSummaryCard(
+                context,
+                totalIncome,
+                totalSpent,
+                accountsSummary,
+                currencyFormat,
+              ),
+              const SizedBox(height: 28),
+              _sectionHeader(context, '6-Month Income vs Expenses'),
+              const SizedBox(height: 12),
+              _buildCashFlowChart(context, cashFlowData),
               const SizedBox(height: 32),
               _sectionHeader(context, l10n.spendingByCategory),
               const SizedBox(height: 12),
@@ -442,7 +490,11 @@ class InsightsScreen extends ConsumerWidget {
     );
   }
 
-  List<_MonthData> _getMonthlyData(List<TransactionModel> transactions) {
+  List<_MonthData> _getMonthlyData(
+    List<TransactionModel> transactions,
+    String baseCurrency,
+    CurrencyApiService currencyService,
+  ) {
     final data = <String, double>{};
     final now = DateTime.now();
 
@@ -455,11 +507,254 @@ class InsightsScreen extends ConsumerWidget {
     for (final t in transactions) {
       final key = DateFormat('MMM').format(t.date);
       if (data.containsKey(key)) {
-        data[key] = (data[key] ?? 0) + t.amount;
+        data[key] = (data[key] ?? 0) +
+            currencyService.convertToTarget(
+              t.amount,
+              fromCurrency: t.currency,
+              toCurrency: baseCurrency,
+            );
       }
     }
 
     return data.entries.map((e) => _MonthData(e.key, e.value)).toList();
+  }
+
+  List<_CashFlowMonth> _getCashFlowData(
+    List<TransactionModel> transactions,
+    String baseCurrency,
+    CurrencyApiService currencyService,
+  ) {
+    final months = <String, ({double income, double expense})>{};
+    final now = DateTime.now();
+
+    for (int i = 5; i >= 0; i--) {
+      final date = DateTime(now.year, now.month - i, 1);
+      final key = DateFormat('MMM yy').format(date);
+      months[key] = (income: 0.0, expense: 0.0);
+    }
+
+    for (final t in transactions) {
+      if (t.kind == TransactionKind.transfer) continue;
+      final key = DateFormat('MMM yy').format(t.date);
+      final cur = months[key];
+      if (cur == null) continue;
+      final amt = currencyService.convertToTarget(
+        t.amount,
+        fromCurrency: t.currency,
+        toCurrency: baseCurrency,
+      );
+      if (t.kind == TransactionKind.income) {
+        months[key] = (income: cur.income + amt, expense: cur.expense);
+      } else {
+        months[key] = (income: cur.income, expense: cur.expense + amt);
+      }
+    }
+
+    return months.entries
+        .map(
+          (e) => _CashFlowMonth(
+            label: e.key.split(' ').first,
+            income: e.value.income,
+            expense: e.value.expense,
+          ),
+        )
+        .toList();
+  }
+
+  Widget _buildCashFlowSummaryCard(
+    BuildContext context,
+    double totalIncome,
+    double totalSpent,
+    HouseholdAccountsSummary accountsSummary,
+    NumberFormat format,
+  ) {
+    final theme = Theme.of(context);
+    final netCashFlow = totalIncome - totalSpent;
+    final savingsRate =
+        totalIncome > 0 ? ((netCashFlow / totalIncome) * 100.0) : null;
+    final netWorth = accountsSummary.netPosition;
+
+    return Card(
+      elevation: 0,
+      color: theme.colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withAlpha(51)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Wrap(
+          spacing: 18,
+          runSpacing: 12,
+          children: [
+            _flowMetric(
+              theme,
+              'Recorded Income',
+              format.format(totalIncome),
+              Colors.green.shade700,
+            ),
+            _flowMetric(
+              theme,
+              'Net Cash Flow',
+              '${netCashFlow >= 0 ? '+' : '-'}${format.format(netCashFlow.abs())}',
+              netCashFlow >= 0
+                  ? Colors.green.shade700
+                  : theme.colorScheme.error,
+            ),
+            if (savingsRate != null)
+              _flowMetric(
+                theme,
+                'Savings Rate',
+                '${savingsRate.toStringAsFixed(1)}%',
+                savingsRate >= 0
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.error,
+              ),
+            if (accountsSummary.accounts.isNotEmpty)
+              _flowMetric(
+                theme,
+                'Tracked Net Worth',
+                '${netWorth >= 0 ? '' : '-'}${format.format(netWorth.abs())}',
+                netWorth >= 0
+                    ? Colors.green.shade700
+                    : theme.colorScheme.error,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _flowMetric(
+    ThemeData theme,
+    String label,
+    String value,
+    Color color,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+            color: color,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCashFlowChart(
+    BuildContext context,
+    List<_CashFlowMonth> data,
+  ) {
+    final theme = Theme.of(context);
+    var maxY = 100.0;
+    for (final m in data) {
+      if (m.income > maxY) maxY = m.income;
+      if (m.expense > maxY) maxY = m.expense;
+    }
+
+    return Card(
+      elevation: 0,
+      color: theme.colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withAlpha(51)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 20, 14),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Icon(Icons.circle, size: 10, color: Colors.green.shade600),
+                const SizedBox(width: 4),
+                Text('Income', style: theme.textTheme.labelSmall),
+                const SizedBox(width: 14),
+                Icon(Icons.circle, size: 10, color: theme.colorScheme.error),
+                const SizedBox(width: 4),
+                Text('Expenses', style: theme.textTheme.labelSmall),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 180,
+              child: BarChart(
+                BarChartData(
+                  alignment: BarChartAlignment.spaceAround,
+                  maxY: maxY * 1.2,
+                  barGroups: data.asMap().entries.map((entry) {
+                    return BarChartGroupData(
+                      x: entry.key,
+                      barRods: [
+                        BarChartRodData(
+                          toY: entry.value.income,
+                          color: Colors.green.shade600,
+                          width: 10,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(3),
+                          ),
+                        ),
+                        BarChartRodData(
+                          toY: entry.value.expense,
+                          color: theme.colorScheme.error,
+                          width: 10,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(3),
+                          ),
+                        ),
+                      ],
+                    );
+                  }).toList(),
+                  titlesData: FlTitlesData(
+                    show: true,
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        getTitlesWidget: (value, meta) {
+                          final i = value.toInt();
+                          if (i >= 0 && i < data.length) {
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                data[i].label,
+                                style: theme.textTheme.labelSmall,
+                              ),
+                            );
+                          }
+                          return const Text('');
+                        },
+                      ),
+                    ),
+                    leftTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                  ),
+                  borderData: FlBorderData(show: false),
+                  gridData: const FlGridData(show: false),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Color _parseColor(String? colorStr) {
@@ -476,4 +771,16 @@ class _MonthData {
   final String label;
   final double total;
   _MonthData(this.label, this.total);
+}
+
+class _CashFlowMonth {
+  final String label;
+  final double income;
+  final double expense;
+
+  const _CashFlowMonth({
+    required this.label,
+    required this.income,
+    required this.expense,
+  });
 }

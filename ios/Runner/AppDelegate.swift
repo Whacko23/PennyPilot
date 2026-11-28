@@ -8,16 +8,64 @@ import workmanager_apple
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private static let pdfChannelName = "pennypilot/pdf_renderer"
+  private static let walletTapChannelName = "pennypilot/wallet_tap"
   private static let maxRenderedWidth: CGFloat = 1800
+
+  private var walletTapChannel: FlutterMethodChannel?
+  private var initialWalletLink: String?
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    if let url = launchOptions?[.url] as? URL,
+       url.scheme?.lowercased() == "pennypilot" {
+      initialWalletLink = url.absoluteString
+    }
     GeneratedPluginRegistrant.register(with: self)
     configureWorkmanager()
+    configureWalletTapChannel()
     configurePdfRendererChannel()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  override func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    if url.scheme?.lowercased() == "pennypilot" {
+      let urlString = url.absoluteString
+      if walletTapChannel == nil {
+        initialWalletLink = urlString
+      } else {
+        walletTapChannel?.invokeMethod("onWalletTapLink", arguments: urlString)
+      }
+      return true
+    }
+    return super.application(app, open: url, options: options)
+  }
+
+  private func configureWalletTapChannel() {
+    guard let messenger = registrar(forPlugin: "PennyPilotWalletTap")?.messenger()
+      ?? (window?.rootViewController as? FlutterViewController)?.binaryMessenger
+    else {
+      return
+    }
+
+    let channel = FlutterMethodChannel(
+      name: Self.walletTapChannelName,
+      binaryMessenger: messenger
+    )
+    channel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "getInitialLink" {
+        result(self?.initialWalletLink)
+        self?.initialWalletLink = nil
+        return
+      }
+      result(FlutterMethodNotImplemented)
+    }
+    walletTapChannel = channel
   }
 
   private func configureWorkmanager() {

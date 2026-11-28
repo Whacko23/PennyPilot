@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
 import 'package:pennypilot/src/services/auth_service.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
 
@@ -82,37 +83,37 @@ class _ConnectEmailScreenState extends ConsumerState<ConnectEmailScreen> {
             ),
             const SizedBox(height: 16),
             _ConnectButton(
-              icon: Icons.mail_outline,
-              label: AppLocalizations.of(context)!.connectOutlook,
-              color: Colors.blue.shade700,
+              icon: Icons.account_balance_outlined,
+              label: 'Import Bank Statement (CSV / PDF / Photo)',
+              color: Theme.of(context).colorScheme.primary,
               onPressed: _isLoading
                   ? null
                   : () {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                              content: Text(
-                                  '${AppLocalizations.of(context)!.connectOutlook} coming soon!')),
-                        );
-                      }
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const BankStatementImportScreen(),
+                        ),
+                      );
                     },
             ),
             const SizedBox(height: 16),
-            _ConnectButton(
-              icon: Icons.cloud,
-              label: AppLocalizations.of(context)!.connectICloud,
-              color: Colors.blueGrey,
-              onPressed: _isLoading
-                  ? null
-                  : () {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                              content: Text(
-                                  '${AppLocalizations.of(context)!.connectICloud} coming soon!')),
-                        );
-                      }
-                    },
+            Card(
+              elevation: 0,
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              child: const Padding(
+                padding: EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Icon(Icons.verified_user_outlined),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        '100% Local-First: PennyPilot never asks for bank app logins or third-party aggregator credentials.',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
             const Spacer(),
             TextButton(

@@ -6,7 +6,7 @@ part of 'receipt_scanner.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$receiptScannerHash() => r'25686ac696cbe583f0d6832ab440cf0e4930cecd';
+String _$receiptScannerHash() => r'082d04c5b33aa547a0e1f376cdefe587f2782d23';
 
 /// See also [ReceiptScanner].
 @ProviderFor(ReceiptScanner)

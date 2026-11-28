@@ -7,6 +7,8 @@ import 'package:pennypilot/src/presentation/screens/settings/privacy_audit_scree
 import 'package:pennypilot/src/presentation/screens/settings/email_scanner_controls_screen.dart';
 import 'package:pennypilot/src/presentation/screens/settings/local_llm_settings_screen.dart';
 import 'package:pennypilot/src/presentation/screens/accounts/accounts_debt_screen.dart';
+import 'package:pennypilot/src/presentation/screens/budgets/budgets_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/wallet_tap_setup_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart' show llmExtractionServiceProvider;
 
@@ -102,6 +104,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           context,
                           MaterialPageRoute(
                             builder: (context) => const AccountsDebtScreen(),
+                          ),
+                        ),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.pie_chart_outline),
+                        title: const Text('Budgets & Category Limits'),
+                        subtitle: const Text(
+                            'Monthly limit, rollovers & per-category progress'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const BudgetsScreen(),
+                          ),
+                        ),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.contactless_outlined),
+                        title: const Text('Apple Pay & Google Wallet Popups'),
+                        subtitle: const Text(
+                            'Shortcut deep-link & Android wallet tap capture'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const WalletTapSetupScreen(),
                           ),
                         ),
                       ),

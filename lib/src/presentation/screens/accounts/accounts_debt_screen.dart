@@ -108,6 +108,36 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
         );
   }
 
+  Future<void> _openSavingsGoalSheet({SavingsGoal? existing}) async {
+    final service = ref.read(accountsDebtServiceProvider);
+    final symbol =
+        CurrencyInfo.getSymbol(ref.read(appStateProvider).currencyCode);
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _SavingsGoalEditorSheet(
+        service: service,
+        existing: existing,
+        currencySymbol: symbol,
+      ),
+    );
+  }
+
+  Future<void> _contributeToGoal(SavingsGoal goal) async {
+    final symbol =
+        CurrencyInfo.getSymbol(ref.read(appStateProvider).currencyCode);
+    final delta = await showDialog<double>(
+      context: context,
+      builder: (_) => _GoalContributeDialog(
+        goal: goal,
+        currencySymbol: symbol,
+      ),
+    );
+    if (delta == null || delta <= 0) return;
+    await ref.read(accountsDebtServiceProvider).contributeToGoal(goal.id, delta);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -154,6 +184,7 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
       ),
       body: summary.accounts.isEmpty &&
               summary.incomeAndGains.isEmpty &&
+              service.getSavingsGoals().isEmpty &&
               owners.isEmpty
           ? _buildEmptyState(theme)
           : ListView(
@@ -174,6 +205,13 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                   theme: theme,
                   service: service,
                   summary: summary,
+                  money: money,
+                ),
+                const SizedBox(height: 16),
+                _buildSavingsGoalsSection(
+                  theme: theme,
+                  service: service,
+                  goals: service.getSavingsGoals(),
                   money: money,
                 ),
                 const SizedBox(height: 16),
@@ -255,10 +293,160 @@ class _AccountsDebtScreenState extends ConsumerState<AccountsDebtScreen> {
                   icon: const Icon(Icons.trending_up),
                   label: const Text('Add Income / Gain'),
                 ),
+                OutlinedButton.icon(
+                  onPressed: () => _openSavingsGoalSheet(),
+                  icon: const Icon(Icons.flag_outlined),
+                  label: const Text('Add Savings Goal'),
+                ),
               ],
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildSavingsGoalsSection({
+    required ThemeData theme,
+    required AccountsDebtService service,
+    required List<SavingsGoal> goals,
+    required NumberFormat money,
+  }) {
+    final totalSaved =
+        goals.fold<double>(0.0, (s, g) => s + g.currentAmount);
+    final totalTarget =
+        goals.fold<double>(0.0, (s, g) => s + g.targetAmount);
+
+    return ShadcnCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.flag_outlined, size: 20, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Savings Goals & Sinking Funds (${goals.length})',
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _openSavingsGoalSheet(),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add Goal'),
+              ),
+            ],
+          ),
+          if (goals.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Saved ${money.format(totalSaved)} of ${money.format(totalTarget)}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          if (goals.isEmpty)
+            Text(
+              'Create emergency fund, travel, or sinking fund goals to track savings alongside debt payoff.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            )
+          else
+            ...goals.map((goal) {
+              final progress = (goal.progressPercent / 100.0).clamp(0.0, 1.0);
+              final monthsLeft = goal.estimatedMonthsRemaining;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: theme.colorScheme.outlineVariant.withAlpha(64),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            goal.name,
+                            style: theme.textTheme.titleSmall
+                                ?.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        Text(
+                          '${goal.progressPercent.toStringAsFixed(0)}%',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: goal.isCompleted
+                                ? Colors.green.shade700
+                                : theme.colorScheme.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 8,
+                        backgroundColor:
+                            theme.colorScheme.surfaceContainerHighest,
+                        color: goal.isCompleted
+                            ? Colors.green.shade700
+                            : theme.colorScheme.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${money.format(goal.currentAmount)} / ${money.format(goal.targetAmount)}'
+                      '${monthsLeft != null && monthsLeft > 0 ? ' • ~$monthsLeft mo at ${money.format(goal.monthlyContribution)}/mo' : ''}'
+                      '${goal.isCompleted ? ' • Goal reached!' : ''}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => _contributeToGoal(goal),
+                          icon: const Icon(Icons.add_circle_outline, size: 17),
+                          label: const Text('Contribute'),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          tooltip: 'Edit goal',
+                          onPressed: () =>
+                              _openSavingsGoalSheet(existing: goal),
+                        ),
+                        IconButton(
+                          icon: Icon(
+                            Icons.delete_outline,
+                            size: 18,
+                            color: theme.colorScheme.error,
+                          ),
+                          tooltip: 'Delete goal',
+                          onPressed: () => service.deleteSavingsGoal(goal.id),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
       ),
     );
   }
@@ -1776,6 +1964,236 @@ class _MonthlyExpensesDialogState extends State<_MonthlyExpensesDialog> {
             Navigator.pop(context, parsed < 0 ? 0.0 : parsed);
           },
           child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SavingsGoalEditorSheet extends StatefulWidget {
+  final AccountsDebtService service;
+  final SavingsGoal? existing;
+  final String currencySymbol;
+
+  const _SavingsGoalEditorSheet({
+    required this.service,
+    required this.currencySymbol,
+    this.existing,
+  });
+
+  @override
+  State<_SavingsGoalEditorSheet> createState() =>
+      _SavingsGoalEditorSheetState();
+}
+
+class _SavingsGoalEditorSheetState extends State<_SavingsGoalEditorSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _targetCtrl;
+  late final TextEditingController _savedCtrl;
+  late final TextEditingController _monthlyCtrl;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
+    _targetCtrl = TextEditingController(
+      text: widget.existing != null
+          ? widget.existing!.targetAmount.toStringAsFixed(0)
+          : '',
+    );
+    _savedCtrl = TextEditingController(
+      text: widget.existing != null
+          ? widget.existing!.currentAmount.toStringAsFixed(0)
+          : '0',
+    );
+    _monthlyCtrl = TextEditingController(
+      text: (widget.existing?.monthlyContribution ?? 0) > 0
+          ? widget.existing!.monthlyContribution.toStringAsFixed(0)
+          : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _targetCtrl.dispose();
+    _savedCtrl.dispose();
+    _monthlyCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate() || _saving) return;
+    setState(() => _saving = true);
+    try {
+      final target = double.tryParse(
+              _targetCtrl.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
+          0.0;
+      final saved = double.tryParse(
+              _savedCtrl.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
+          0.0;
+      final monthly = double.tryParse(
+              _monthlyCtrl.text.replaceAll(RegExp(r'[^0-9.]'), '')) ??
+          0.0;
+      await widget.service.upsertSavingsGoal(
+        id: widget.existing?.id,
+        name: _nameCtrl.text.trim(),
+        targetAmount: target,
+        currentAmount: saved,
+        monthlyContribution: monthly,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 20,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.existing == null ? 'Add Savings Goal' : 'Edit Savings Goal',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Goal Name (e.g., Emergency Fund)',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Enter goal name' : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _targetCtrl,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: 'Target Amount',
+                  prefixText: '${widget.currencySymbol} ',
+                  border: const OutlineInputBorder(),
+                ),
+                validator: (v) {
+                  final parsed = double.tryParse(
+                    (v ?? '').replaceAll(RegExp(r'[^0-9.]'), ''),
+                  );
+                  if (parsed == null || parsed <= 0) {
+                    return 'Enter positive target amount';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _savedCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: 'Saved So Far',
+                        prefixText: '${widget.currencySymbol} ',
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _monthlyCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: 'Monthly Save (opt)',
+                        prefixText: '${widget.currencySymbol} ',
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: _saving ? null : _save,
+                child: const Text('Save Goal'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GoalContributeDialog extends StatefulWidget {
+  final SavingsGoal goal;
+  final String currencySymbol;
+
+  const _GoalContributeDialog({
+    required this.goal,
+    required this.currencySymbol,
+  });
+
+  @override
+  State<_GoalContributeDialog> createState() => _GoalContributeDialogState();
+}
+
+class _GoalContributeDialogState extends State<_GoalContributeDialog> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Contribute to ${widget.goal.name}'),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(
+          labelText: 'Amount to add',
+          prefixText: '${widget.currencySymbol} ',
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final parsed =
+                double.tryParse(_ctrl.text.trim().replaceAll(',', '')) ?? 0.0;
+            Navigator.pop(context, parsed);
+          },
+          child: const Text('Add'),
         ),
       ],
     );

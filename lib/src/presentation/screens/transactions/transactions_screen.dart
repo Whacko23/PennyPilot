@@ -6,9 +6,11 @@ import 'package:pennypilot/src/presentation/widgets/empty_state.dart';
 import 'package:intl/intl.dart';
 import 'package:pennypilot/src/presentation/providers/app_state_provider.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
+import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/receipt_scan_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/bank_statement_import_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/products_list_screen.dart';
+import 'package:pennypilot/src/presentation/screens/transactions/split_settlements_sheet.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/transaction_details_screen.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
@@ -86,6 +88,18 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   icon: const Icon(Icons.insights_outlined),
                   tooltip: l10n.insights,
                   onPressed: () => context.push('/insights'),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.call_split),
+                  tooltip: 'Bill Splits',
+                  onPressed: () {
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      useSafeArea: true,
+                      builder: (_) => const SplitSettlementsSheet(),
+                    );
+                  },
                 ),
                 IconButton(
                   icon: const Icon(Icons.account_balance_outlined),
@@ -231,6 +245,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                     break;
                   case 'income':
                     if (t.kind != TransactionKind.income) return false;
+                    break;
+                  case 'transfers':
+                    if (t.kind != TransactionKind.transfer) return false;
                     break;
                   case 'itemized':
                     if (!t.hasLineItems) return false;
@@ -523,16 +540,24 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
   Map<String, double> _calculateMonthlyFlows(List<TransactionModel> transactions) {
     final now = DateTime.now();
+    final baseCurrency = ref.read(appStateProvider).currencyCode;
+    final currencyService = ref.read(currencyApiServiceProvider);
 
     double income = 0;
     double expense = 0;
 
     for (var t in transactions) {
+      if (t.kind == TransactionKind.transfer) continue;
       if (t.date.year == now.year && t.date.month == now.month) {
+        final amt = currencyService.convertToTarget(
+          t.amount,
+          fromCurrency: t.currency,
+          toCurrency: baseCurrency,
+        );
         if (t.kind == TransactionKind.income) {
-          income += t.amount;
+          income += amt;
         } else {
-          expense += t.amount;
+          expense += amt;
         }
       }
     }
@@ -613,6 +638,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                         ('all', 'All'),
                         ('expenses', 'Expenses'),
                         ('income', 'Income'),
+                        ('transfers', 'Transfers & Debt Payments'),
                         ('itemized', 'Itemized Receipts'),
                         ('linked', 'Bank + Receipt Linked'),
                       ])
