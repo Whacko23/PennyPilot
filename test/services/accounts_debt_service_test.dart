@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:isar/isar.dart';
 import 'package:pennypilot/src/data/local/database_service.dart';
+import 'package:pennypilot/src/data/models/category_model.dart';
+import 'package:pennypilot/src/data/models/merchant_normalization_rule_model.dart';
 import 'package:pennypilot/src/data/models/receipt_line_item_model.dart';
 import 'package:pennypilot/src/data/models/transaction_model.dart';
 import 'package:pennypilot/src/services/accounts_debt_service.dart';
@@ -572,6 +575,126 @@ Minimum Payment Due: \$65.00
       expect(accountsService.getSavingsGoals().length, 1);
       expect(accountsService.getSavingsGoals().first.currentAmount,
           closeTo(750.0, 0.01));
+    });
+
+    test(
+        'BackupService v5 bundles receipt photos, custom categories, rules, and verifies bytes cleanly',
+        () async {
+      final originalReceiptsDir =
+          Directory('${tempDir.path}/orig_receipts');
+      final restoredReceiptsDir =
+          Directory('${tempDir.path}/restored_receipts');
+
+      final customCat = CategoryModel()
+        ..name = 'Pet Supplies'
+        ..icon = 'pets'
+        ..color = '#0E6B5C'
+        ..isSystem = false
+        ..order = 99
+        ..isActive = true
+        ..transactionCount = 0
+        ..createdAt = DateTime(2026, 11, 20);
+      late int customCatId;
+      late int txId;
+      await isar.writeTxn(() async {
+        customCatId = await isar.categoryModels.put(customCat);
+        final rule = MerchantNormalizationRuleModel()
+          ..rawName = 'CHEWY COM *800'
+          ..normalizedName = 'Chewy'
+          ..confidence = 100
+          ..isUserDefined = true
+          ..isSystemRule = false
+          ..usageCount = 2
+          ..matchType = MatchType.contains
+          ..createdAt = DateTime(2026, 11, 20);
+        await isar.merchantNormalizationRuleModels.put(rule);
+
+        final tx = TransactionModel()
+          ..merchantName = 'Chewy'
+          ..amount = 42.19
+          ..date = DateTime(2026, 11, 22)
+          ..createdAt = DateTime(2026, 11, 22)
+          ..currency = 'USD'
+          ..categoryId = customCatId
+          ..category = 'Pet Supplies'
+          ..hasLineItems = true;
+        txId = await isar.transactionModels.put(tx);
+      });
+
+      final samplePhotoBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4]);
+      final persistedPath = await reconciliationService.persistReceiptImageBytes(
+        samplePhotoBytes,
+        txId,
+        ext: '.jpg',
+        receiptsDirOverride: originalReceiptsDir,
+      );
+      expect(persistedPath, isNotNull);
+      await reconciliationService.markReceiptLinked(
+        transactionId: txId,
+        receiptMerchant: 'Chewy',
+        receiptDate: DateTime(2026, 11, 22),
+        receiptImagePath: persistedPath,
+      );
+      await accountsService.setDebtAllocationPercent(35.0);
+
+      final groupingService = ProductGroupingService(prefs);
+      await groupingService.setGroupOverride('oat carton 64oz', 'Custom Pantry');
+
+      final backup = BackupService(
+        null,
+        isar,
+        barcodeService,
+        reconciliationService,
+        prefs,
+        accountsService,
+      );
+
+      final bundle = await backup.buildBackupFileBytes(
+        passphrase: 'receipt-secret-99',
+      );
+      expect(bundle.fileName, startsWith('pennypilot_encrypted_'));
+      expect(bundle.preview.isEncrypted, isTrue);
+      expect(bundle.preview.transactionCount, 1);
+      expect(bundle.preview.receiptPhotoCount, 1);
+
+      final decodedStr = String.fromCharCodes(bundle.bytes);
+      final inspected = await backup.inspectBackupContent(
+        decodedStr,
+        passphrase: 'receipt-secret-99',
+      );
+      expect(inspected.version, 5);
+      expect(inspected.receiptPhotoCount, 1);
+      expect(inspected.transactionCount, 1);
+
+      // Simulate full uninstall/wipe including removing original receipts folder
+      await backup.nuclearWipe();
+      if (await originalReceiptsDir.exists()) {
+        await originalReceiptsDir.delete(recursive: true);
+      }
+      await accountsService.setDebtAllocationPercent(null);
+      await groupingService.clearAllOverrides();
+
+      final restored = await backup.restoreFromBytes(
+        bundle.bytes,
+        passphrase: 'receipt-secret-99',
+        receiptsDirOverride: restoredReceiptsDir,
+      );
+      expect(restored.transactionsRestored, 1);
+      expect(restored.receiptPhotosRestored, 1);
+      expect(restored.categoriesRestored, 1);
+      expect(restored.rulesRestored, 1);
+      expect(accountsService.customDebtAllocationPercent, closeTo(35.0, 0.01));
+
+      groupingService.reload();
+      expect(groupingService.groupFor('oat carton 64oz'), 'Custom Pantry');
+
+      final restoredTxs = await isar.transactionModels.where().findAll();
+      expect(restoredTxs.length, 1);
+      final link = reconciliationService.getLink(restoredTxs.first.id);
+      expect(link?.receiptImagePath, isNotNull);
+      final recoveredPhoto = File(link!.receiptImagePath!);
+      expect(await recoveredPhoto.exists(), isTrue);
+      expect(await recoveredPhoto.readAsBytes(), equals(samplePhotoBytes));
     });
   });
 }

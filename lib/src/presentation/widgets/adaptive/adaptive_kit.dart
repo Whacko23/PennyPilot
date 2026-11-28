@@ -968,6 +968,7 @@ class AdaptiveTextField extends StatelessWidget {
   final String label;
   final String? hint;
   final Widget? prefixIcon;
+  final Widget? suffixIcon;
   final String? prefixText;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
@@ -987,6 +988,7 @@ class AdaptiveTextField extends StatelessWidget {
     required this.label,
     this.hint,
     this.prefixIcon,
+    this.suffixIcon,
     this.prefixText,
     this.keyboardType,
     this.textInputAction,
@@ -1021,6 +1023,7 @@ class AdaptiveTextField extends StatelessWidget {
         labelText: label,
         hintText: hint,
         prefixIcon: prefixIcon,
+        suffixIcon: suffixIcon,
         prefixText: prefixText,
       ),
     );

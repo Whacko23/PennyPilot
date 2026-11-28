@@ -4,13 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pennypilot/src/core/theme/app_theme.dart';
 import 'package:pennypilot/src/localization/generated/app_localizations.dart';
+import 'package:pennypilot/src/presentation/providers/backup_provider.dart';
 import 'package:pennypilot/src/presentation/providers/budget_provider.dart';
 import 'package:pennypilot/src/presentation/providers/currency_provider.dart';
 import 'package:pennypilot/src/presentation/providers/data_providers.dart';
 import 'package:pennypilot/src/presentation/providers/theme_provider.dart';
 import 'package:pennypilot/src/presentation/screens/budgets/budgets_screen.dart';
+import 'package:pennypilot/src/presentation/screens/settings/backup_screen.dart';
 import 'package:pennypilot/src/presentation/screens/transactions/add_transaction_sheet.dart';
 import 'package:pennypilot/src/presentation/widgets/adaptive/adaptive_kit.dart';
+import 'package:pennypilot/src/services/backup_service.dart';
 import 'package:pennypilot/src/services/budget_service.dart';
 import 'package:pennypilot/src/services/currency_api_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -266,4 +269,44 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'BackupScreen renders local status card, export, restore, and verify actions',
+    (tester) async {
+      final fakeBackup = _FakeBackupService(
+        lastInfo: BackupLastInfo(
+          exportedAt: DateTime(2026, 11, 27, 23, 30),
+          encrypted: true,
+          summary: '12 tx • 3 receipt photo(s)',
+          locationLabel: 'Saved to Files (pennypilot_encrypted.json)',
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [backupServiceProvider.overrideWithValue(fakeBackup)],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme(null),
+            home: const BackupScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Last Local Backup'), findsOneWidget);
+      expect(find.textContaining('12 tx • 3 receipt photo(s)'), findsOneWidget);
+      expect(find.text('Export Passphrase-Encrypted Backup'), findsOneWidget);
+      expect(find.text('Restore Backup (JSON or Encrypted)'), findsOneWidget);
+      expect(find.text('Verify Saved Backup File'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _FakeBackupService extends Fake implements BackupService {
+  final BackupLastInfo? lastInfo;
+  _FakeBackupService({this.lastInfo});
+
+  @override
+  BackupLastInfo? getLastBackupInfo() => lastInfo;
 }

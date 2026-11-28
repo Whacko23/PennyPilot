@@ -46,6 +46,13 @@ class ProductGroupingService extends ChangeNotifier {
     _load();
   }
 
+  void reload() {
+    _overrides.clear();
+    _manualKeys.clear();
+    _load();
+    notifyListeners();
+  }
+
   void _load() {
     final prefs = _prefs;
     if (prefs == null) return;

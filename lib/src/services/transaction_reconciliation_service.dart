@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:isar/isar.dart';
 import 'package:path/path.dart' as p;
@@ -44,6 +45,7 @@ class ReconciliationLink {
     DateTime? bankPostedDate,
     bool? hasReceiptLink,
     String? receiptImagePath,
+    bool clearImagePath = false,
     String? receiptMerchant,
     DateTime? receiptDate,
     DateTime? updatedAt,
@@ -55,7 +57,8 @@ class ReconciliationLink {
       bankRawDescriptor: bankRawDescriptor ?? this.bankRawDescriptor,
       bankPostedDate: bankPostedDate ?? this.bankPostedDate,
       hasReceiptLink: hasReceiptLink ?? this.hasReceiptLink,
-      receiptImagePath: receiptImagePath ?? this.receiptImagePath,
+      receiptImagePath:
+          clearImagePath ? null : (receiptImagePath ?? this.receiptImagePath),
       receiptMerchant: receiptMerchant ?? this.receiptMerchant,
       receiptDate: receiptDate ?? this.receiptDate,
       updatedAt: updatedAt ?? DateTime.now(),
@@ -235,25 +238,69 @@ class TransactionReconciliationService {
     }
   }
 
+  Future<Directory> _resolveReceiptsDirectory(
+    Directory? receiptsDirOverride,
+  ) async {
+    if (receiptsDirOverride != null) {
+      if (!await receiptsDirOverride.exists()) {
+        await receiptsDirOverride.create(recursive: true);
+      }
+      return receiptsDirOverride;
+    }
+    final supportDir = await getApplicationSupportDirectory();
+    final receiptsDir = Directory(p.join(supportDir.path, 'receipts'));
+    if (!await receiptsDir.exists()) {
+      await receiptsDir.create(recursive: true);
+    }
+    return receiptsDir;
+  }
+
+  String _normalizeImageExt(String? rawExt) {
+    final trimmed = (rawExt ?? '').trim().toLowerCase();
+    if (trimmed.isEmpty) return '.jpg';
+    final dotted = trimmed.startsWith('.') ? trimmed : '.$trimmed';
+    // Allow safe image extensions only; fallback to .jpg otherwise.
+    if (RegExp(r'^\.[a-z0-9]{2,5}$').hasMatch(dotted)) {
+      return dotted;
+    }
+    return '.jpg';
+  }
+
   /// Copies a scanned receipt photo into app support storage and returns the path.
   Future<String?> persistReceiptImage(
     File sourceFile,
-    int transactionId,
-  ) async {
+    int transactionId, {
+    Directory? receiptsDirOverride,
+  }) async {
     try {
       if (!await sourceFile.exists()) return null;
-      final supportDir = await getApplicationSupportDirectory();
-      final receiptsDir = Directory(p.join(supportDir.path, 'receipts'));
-      if (!await receiptsDir.exists()) {
-        await receiptsDir.create(recursive: true);
-      }
-      final ext = p.extension(sourceFile.path).isNotEmpty
-          ? p.extension(sourceFile.path)
-          : '.jpg';
+      final receiptsDir = await _resolveReceiptsDirectory(receiptsDirOverride);
+      final ext = _normalizeImageExt(p.extension(sourceFile.path));
       final destPath = p.join(receiptsDir.path, 'receipt_$transactionId$ext');
       if (sourceFile.path != destPath) {
         await sourceFile.copy(destPath);
       }
+      return destPath;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Writes raw receipt photo bytes (e.g., from a restored backup) into local
+  /// app support storage and returns the new path.
+  Future<String?> persistReceiptImageBytes(
+    Uint8List bytes,
+    int transactionId, {
+    String ext = '.jpg',
+    Directory? receiptsDirOverride,
+  }) async {
+    try {
+      if (bytes.isEmpty) return null;
+      final receiptsDir = await _resolveReceiptsDirectory(receiptsDirOverride);
+      final cleanExt = _normalizeImageExt(ext);
+      final destPath =
+          p.join(receiptsDir.path, 'receipt_$transactionId$cleanExt');
+      await File(destPath).writeAsBytes(bytes, flush: true);
       return destPath;
     } catch (_) {
       return null;
