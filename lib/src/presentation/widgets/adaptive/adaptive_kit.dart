@@ -344,8 +344,13 @@ class AdaptiveButton extends StatelessWidget {
     final effectivePressed = isLoading ? null : onPressed;
 
     Widget buildControl() {
+      // Note: IOS26Button title mode fixes width to minSize.width (64pt),
+      // which wraps/clips text and non-expanded buttons; only use it when expanded
+      // and non-text so text/compact buttons size cleanly to their label.
       if (isIOS &&
           _isNativeIOS26Runtime() &&
+          expanded &&
+          variant != AdaptiveButtonVariant.text &&
           !isLoading &&
           icon == null &&
           sfSymbol == null) {
@@ -364,6 +369,11 @@ class AdaptiveButton extends StatelessWidget {
           color: variant == AdaptiveButtonVariant.destructive
               ? theme.colorScheme.error
               : theme.colorScheme.primary,
+          textColor: switch (variant) {
+            AdaptiveButtonVariant.primary => theme.colorScheme.onPrimary,
+            AdaptiveButtonVariant.destructive => theme.colorScheme.onError,
+            _ => theme.colorScheme.primary,
+          },
           size: apu.AdaptiveButtonSize.large,
           enabled: effectivePressed != null,
           minSize: Size(64, tokens.minTouchTarget),

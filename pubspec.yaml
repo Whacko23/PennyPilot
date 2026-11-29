@@ -55,7 +55,7 @@ dependencies:
   nearby_connections: ^4.1.0
   introduction_screen: 3.1.14
   sqlite3_flutter_libs: ^0.5.41
-  google_mlkit_barcode_scanning: ^0.14.2
+  google_mlkit_barcode_scanning: ^1.0.3
   adaptive_platform_ui: ^1.0.2
 
 dev_dependencies:
@@ -103,6 +103,8 @@ flutter_launcher_icons:
 dependency_overrides:
   intl: ^0.20.2
   web: ^1.0.0
+  google_mlkit_text_recognition: ^1.0.3
+  google_mlkit_commons: ^1.0.3
 
 hooks:
   user_defines:

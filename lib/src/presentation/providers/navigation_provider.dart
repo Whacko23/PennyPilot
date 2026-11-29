@@ -34,6 +34,60 @@ final shellNavigatorKey = GlobalKey<NavigatorState>();
 
 @riverpod
 GoRouter router(RouterRef ref) {
+  var activeTabIndex = 0;
+  var tabSlideDirection = 0.0;
+
+  Page<void> buildTabPage(
+    BuildContext context,
+    GoRouterState state,
+    int tabIndex,
+    Widget child,
+  ) {
+    if (tabIndex != activeTabIndex) {
+      tabSlideDirection = tabIndex > activeTabIndex ? 1.0 : -1.0;
+      activeTabIndex = tabIndex;
+    } else {
+      tabSlideDirection = 0.0;
+    }
+    final duration = AppMotion.duration(context, AppMotion.fast);
+    return CustomTransitionPage<void>(
+      key: state.pageKey,
+      child: child,
+      transitionDuration: duration,
+      reverseTransitionDuration: duration,
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        final isOutgoing =
+            secondaryAnimation.status != AnimationStatus.dismissed;
+        final slideOffset = isOutgoing
+            ? Tween<Offset>(
+                begin: Offset.zero,
+                end: Offset(-0.2 * tabSlideDirection, 0.0),
+              ).animate(
+                CurvedAnimation(
+                  parent: secondaryAnimation,
+                  curve: AppMotion.easeOut,
+                ),
+              )
+            : Tween<Offset>(
+                begin: Offset(0.2 * tabSlideDirection, 0.0),
+                end: Offset.zero,
+              ).animate(
+                CurvedAnimation(
+                  parent: animation,
+                  curve: AppMotion.easeOut,
+                ),
+              );
+        final fade = isOutgoing
+            ? Tween<double>(begin: 1.0, end: 0.0).animate(secondaryAnimation)
+            : Tween<double>(begin: 0.0, end: 1.0).animate(animation);
+        return SlideTransition(
+          position: slideOffset,
+          child: FadeTransition(opacity: fade, child: child),
+        );
+      },
+    );
+  }
+
   return GoRouter(
     initialLocation: '/',
     navigatorKey: rootNavigatorKey,
@@ -66,7 +120,8 @@ GoRouter router(RouterRef ref) {
         routes: [
           GoRoute(
             path: '/dashboard',
-            builder: (context, state) => const OverviewTab(),
+            pageBuilder: (context, state) =>
+                buildTabPage(context, state, 0, const OverviewTab()),
           ),
           GoRoute(
             path: '/connect-email',
@@ -74,11 +129,13 @@ GoRouter router(RouterRef ref) {
           ),
           GoRoute(
             path: '/transactions',
-            builder: (context, state) => const TransactionsScreen(),
+            pageBuilder: (context, state) =>
+                buildTabPage(context, state, 1, const TransactionsScreen()),
           ),
           GoRoute(
             path: '/subscriptions',
-            builder: (context, state) => const SubscriptionsScreen(),
+            pageBuilder: (context, state) =>
+                buildTabPage(context, state, 2, const SubscriptionsScreen()),
           ),
           GoRoute(
             path: '/insights',
@@ -91,7 +148,8 @@ GoRouter router(RouterRef ref) {
           ),
           GoRoute(
             path: '/assistant',
-            builder: (context, state) => const AssistantScreen(),
+            pageBuilder: (context, state) =>
+                buildTabPage(context, state, 3, const AssistantScreen()),
           ),
         ],
       ),
